@@ -7,15 +7,15 @@ module main;
 import includes;
 import utils;
 
-import agent : Agent, agent, condense, execute, prompt, process, generate, clean, clear;
+import agent : Agent, condense, prompt, process, generate, clean, clear;
 import classify : classify, Verdict;
 import rag : RAG, load, save;
 import files : memento;
 import summary : Summary;
 import model : load, mGpu, mCpu, context, embedding, free;
-import tools : toolsToJSON, parse, buildJsonGrammar;
 import sandbox : ensurePythonImage;
 import time : currentDate;
+import tools : toolsToJSON, parse, buildJsonGrammar, execute;
 
 int main(string[] args) {
   // Initialize Llama and set UTF-8 console output
@@ -52,7 +52,7 @@ int main(string[] args) {
   llama_sampler_chain_add(model.jsonFast, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
   // Agent structure and RAG
-  agent = Agent(model: model, chat : llama_model_chat_template(model, null),
+  auto agent = Agent(model: model, chat : llama_model_chat_template(model, null),
                 rag : RAG(model : embed), 
                 summary : Summary(model : summary, chat: llama_model_chat_template(summary, null)) );
   scope (exit) { utils.free(agent); }
@@ -77,7 +77,7 @@ int main(string[] args) {
     return(0);
   }
 
-  ensurePythonImage();
+  agent.ensurePythonImage();
   agent.rag.load("data/RAG.bin");
   scope(exit) agent.rag.save("data/RAG.bin");
 

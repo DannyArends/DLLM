@@ -11,6 +11,10 @@ import std.json : JSONValue, parseJSON;
 import std.regex : regex, matchAll;
 import std.stdio : writefln;
 
+import includes;
+import agent : Agent, GEN_BUDGET;
+import model : fit;
+
 // UDA for marking tool functions
 struct Tool {
   string description;
@@ -27,7 +31,7 @@ struct ToolDef {
   string name;
   string description;
   ToolParam[] parameters;
-  string function(JSONValue) executor;
+  string function(ref Agent, JSONValue) executor;
 }
 
 // Tool Call definition
@@ -44,9 +48,11 @@ mixin template RegisterTools() {
   static this() {
     import tools : ALL_TOOLS, Tool, ToolDef, ToolParam;
     import std.conv : to;
-    import std.traits : hasUDA, getUDAs, ParameterIdentifierTuple;
+    import std.traits : hasUDA, getUDAs, ParameterIdentifierTuple, Parameters;
     import std.json : JSONValue, JSONType;
     import std.array : join;
+
+    import agent : Agent;
 
     // Get reference to current module an scan all functions for UDAs
     mixin("alias ThisModule = " ~ __MODULE__ ~ ";");
@@ -60,22 +66,25 @@ mixin template RegisterTools() {
             enum description = getUDAs!(member, Tool)[0].description;
             alias ParamNames = ParameterIdentifierTuple!member;
 
+            enum takesAgent = ParamNames.length > 0 && is(Parameters!member[0] == Agent);
+            static if (takesAgent) alias ToolNames = ParamNames[1 .. $]; else alias ToolNames = ParamNames;
+
             ToolParam[] parameters;
-            static foreach(paramName; ParamNames) { parameters ~= ToolParam(paramName, "string"); }
+            static foreach(paramName; ToolNames) { parameters ~= ToolParam(paramName, "string"); }
 
             // Build the tool executor
-            auto executor = (JSONValue args) {
-              static foreach(paramName; ParamNames) {
+            auto executor = (ref Agent agent, JSONValue args) {
+              static foreach(paramName; ToolNames) {
                 if (paramName !in args) { return(format("Error: Missing parameter '%s'",paramName)); }
               }
 
               string[] argValues;
-              static foreach(paramName; ParamNames) { 
+              static foreach(paramName; ToolNames) {
                 argValues ~= args[paramName].type == JSONType.string ? args[paramName].str : args[paramName].toString(); 
               }
               enum callStr = {
-                  string[] argRefs;
-                  static foreach(i; 0 .. ParamNames.length) { argRefs ~= "argValues[" ~ i.to!string ~ "]"; }
+                  string[] argRefs = takesAgent ? ["agent"] : [];
+                  static foreach(i; 0 .. ToolNames.length) { argRefs ~= "argValues[" ~ i.to!string ~ "]"; }
                   return "return member(" ~ argRefs.join(", ") ~ ");";
               }();
               mixin(callStr);
@@ -118,13 +127,23 @@ ws ::= [ \t\n\r]*
 }
 
 // Execute tool by name with JSON arguments
-string executeTool(string toolName, JSONValue args) {
+string executeTool(ref Agent agent, string toolName, JSONValue args) {
   try {
     foreach(tool; ALL_TOOLS) {
-      if (tool.name == toolName) return(tool.executor(args));
+      if (tool.name == toolName) return(tool.executor(agent, args));
     }
     return("Error: unknown tool '" ~ toolName ~ "'");
   } catch (Exception e) { return(format("Error executing tool: %s", e.msg)); }
+}
+
+// Execute all tool calls and format responses
+string execute(ref Agent agent, const ToolCall[] calls) {
+  size_t used = agent.kvPos + GEN_BUDGET;
+  size_t room = llama_n_ctx(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0;  // Tokens left for the results
+  return(calls.map!((call) {
+    return(JSONValue(["tool": JSONValue(call.name), 
+                      "result": JSONValue(agent.fit(executeTool(agent, call.name, call.arguments), room / calls.length))]).toString());
+  }).join);
 }
 
 // Generate tools JSON for system prompt

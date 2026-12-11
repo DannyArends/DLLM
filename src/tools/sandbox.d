@@ -13,6 +13,7 @@ import std.process : execute;
 import std.stdio : writeln;
 import std.string : strip, toLower, indexOf;
 
+import agent : Agent;
 import files : getTempPath;
 import tools : Tool, RegisterTools;
 import utils : isSafePath, CWD;
@@ -67,7 +68,7 @@ string runCode(string language, string path) {
 
 // Build a Python image which has standard python stuff inside it
 // If we need to update, run: docker rmi dllm-python
-void ensurePythonImage(string tag = "dllm-python") {
+void ensurePythonImage(ref Agent agent, string tag = "dllm-python") {
   // Check if image exists
   auto check = execute(["docker", "images", "-q", tag]);
   if (check.output.strip().length > 0) return;
@@ -77,7 +78,7 @@ void ensurePythonImage(string tag = "dllm-python") {
   string dockerfile = "FROM python:3.12-slim\n
                        RUN apt-get update && apt-get install -y lame ffmpeg && rm -rf /var/lib/apt/lists/*\n
                        RUN pip install --no-cache-dir numpy scipy pandas matplotlib scikit-learn gtts pydub\n";
-  auto tmp = getTempPath("Dockerfile", "dock");  // no extension
+  auto tmp = getTempPath(agent, "Dockerfile", "dock");  // no extension
   tmp.write(dockerfile);
   auto result = execute(["docker", "build", "-t", tag, "-f", tmp, "."]);
   if (result.status != 0) writeln("[docker] Build failed: ", result.output);

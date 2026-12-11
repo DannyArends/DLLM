@@ -16,7 +16,7 @@ import std.regex : regex, replaceAll;
 import std.stdio : writefln;
 import std.string : strip, fromStringz;
 
-import agent : agent;
+import agent : Agent;
 import files : getTempPath;
 import rag : ingest;
 import tools : Tool, RegisterTools;
@@ -29,7 +29,7 @@ enum string ingestFmt = "Web '%s' (%d characters, %d tokens), ingested as %d chu
 enum string searchErrFmt = "Error: web search failed, HTTP %d (429 rate limit, 401/403 bad key or blocked IP). Do not retry, tell the user.";
 
 @Tool("Read the text of a web page into memory (RAG), no file is created. To get data for a script, use downloadFile instead.")
-string webFetch(string url) {
+string webFetch(ref Agent agent, string url) {
   try {
     //writefln("=== Fetching: %s", url);
     auto http = HTTP(url);
@@ -80,12 +80,12 @@ string webSearch(string query, string max_results) {
 }
 
 @Tool("Download an image from a URL to a local temporary file, returns the local file path")
-string downloadImage(string url) {
+string downloadImage(ref Agent agent, string url) {
   try {
     auto clean = url.split("?")[0].split("#")[0];  // strip query string and fragment
     string ext = clean.extension;
     if (ext.length == 0 || ext.length > 5) ext = ".png";
-    string path = getTempPath("image", ext[1..$]);
+    string path = getTempPath(agent, "image", ext[1..$]);
     download(url, path);
     return(path);
   } catch (Exception e) { return("Error downloading image: " ~ e.msg); }

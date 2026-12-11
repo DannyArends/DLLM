@@ -20,7 +20,7 @@ import std.random : uniform;
 
 import utils : CWD, isSafePath;
 import model : tokenize;
-import agent : agent;
+import agent : Agent;
 import rag : query, ingest;
 import tools : Tool, RegisterTools;
 
@@ -29,7 +29,7 @@ mixin RegisterTools;
 immutable string ingestFmt = "File '%s' (%d characters, %d tokens), ingested as %d chunks into RAG";
 immutable string memento = "./templates/MEMENTO.md";
 
-string getTempPath(string prefix, string extension = "txt") {
+string getTempPath(ref Agent agent, string prefix, string extension = "txt") {
   prefix = prefix.baseName.replace(".", "").replace("/", "").replace("\\", "");
   extension = extension.baseName.replace(".", "").replace("/", "").replace("\\", "");
   string path = buildNormalizedPath(format("%s/%s_%08x.%s", CWD, prefix, uniform!uint(), extension));
@@ -38,7 +38,7 @@ string getTempPath(string prefix, string extension = "txt") {
 }
 
 @Tool("Query the RAG index with a question, returns the most relevant excerpts.")
-string queryRAG(string question) {
+string queryRAG(ref Agent agent, string question) {
   auto results = agent.rag.query(question);
   return results.length > 0 ? results.join("\n---\n") : "No relevant results found.";
 }
@@ -53,7 +53,7 @@ string grepFiles(string path, string pattern, string max_results) {
 
 @Tool("Read lines from a file located at path. Reads all lines from start to end (1-based) and returns them. 
 Set end to \"-1\" to read until the end of the file")
-string readFile(string path, string start = "1", string end = "-1") {
+string readFile(ref Agent agent, string path, string start = "1", string end = "-1") {
   if (!isSafePath(path, "r")) return "Error: path outside allowed directories";
   try {
     auto lines = readText(path).splitLines();
@@ -70,7 +70,7 @@ string readFile(string path, string start = "1", string end = "-1") {
 }
 
 @Tool("Read / Load the contents of a file located at path into the RAG.")
-string readFileIntoRAG(string path) {
+string readFileIntoRAG(ref Agent agent, string path) {
   if (!isSafePath(path, "r")) return "Error: path outside allowed directories";
   auto text = readText(path);
   auto nChunk = agent.rag.ingest(text, path);
@@ -86,7 +86,7 @@ string pathExists(string path) {
 }
 
 @Tool("Load an image at path into the vision context. The returned [image] marker embeds the image in the tool response.")
-string loadImage(string path) {
+string loadImage(ref Agent agent, string path) {
   if(!isSafePath(path, "r")) return "Error: path outside allowed directories";
   try{
     if(agent.vision is null) return("Error: vision context not initialized");
@@ -128,9 +128,9 @@ string listDirectory(string path) {
 }
 
 @Tool("Write content to a file in the ./workspace/ folder. Returns a path to the file.")
-string writeFile(string content, string extension = "txt") {
+string writeFile(ref Agent agent, string content, string extension = "txt") {
   try {
-    string path = getTempPath("agent", extension);
+    string path = getTempPath(agent, "agent", extension);
     path.write(content);
     return path;
   } catch (Exception e) { return format("Error: %s", e.msg); }
