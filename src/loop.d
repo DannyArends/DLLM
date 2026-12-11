@@ -16,7 +16,9 @@ string turn(ref Agent agent) {
   do {
     if(agent.kvMsgs == 0) agent.clear();  // Nothing reusable in the KV cache, start from scratch
     llama_token[] tokens;
-    if(!agent.generate(tokens, agent.prompt(true, agent.kvMsgs), agent.id == 0)) { writefln("[ERROR] agent %d: prompt evaluation failed", agent.id); break; }
+    if(!agent.generate(tokens, agent.prompt(true, agent.kvMsgs), agent.id == 0, agent.id == 0)) {
+      writefln("[ERROR] agent %d: prompt evaluation failed", agent.id); break;
+    }
     answer = agent.clean(tokens);
     auto calls = answer.parse();
     if(agent.id != 0) foreach (call; calls) writefln("[a%d] %s", agent.id, call.name);

@@ -64,6 +64,7 @@ int main(string[] args) {
   swarm.proto = agent;
   swarm.grammar = grammar;
   swarm.system = systemPrompt(toolsToJSON(["spawnAgent", "writeMemento"]));
+  swarm.start();
 
   // Classification mode: dub -- classify ["<state>" "<question>" "<optA>" "<optB>" ...]
   if (args.length > 1 && args[1] == "classify") {
