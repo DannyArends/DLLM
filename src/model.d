@@ -4,6 +4,8 @@
  */
 module model;
 
+import std.encoding : sanitize;
+
 import includes;
 import utils;
 
@@ -71,6 +73,14 @@ string detokenize(LlamaModel model, llama_token[] tokens) {
     if (n > 0) { txt ~= cast(string)buf[0..n]; }
   }
   return(txt.data);
+}
+
+/** Fit text into maxTokens tokens, keeping the head and the tail since errors are usually at the end */
+string fit(LlamaModel model, string text, size_t maxTokens) {
+  auto tokens = model.tokenize(text, false, true);
+  if (tokens.length <= maxTokens) return(text);
+  auto head = maxTokens / 3;
+  return(sanitize(model.detokenize(tokens[0 .. head]) ~ "\n[... truncated ...]\n" ~ model.detokenize(tokens[$ - (maxTokens - head) .. $])));
 }
 
 // Decode a single token at position pos into the KV cache; false on failure

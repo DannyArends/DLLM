@@ -110,6 +110,7 @@ int main(string[] args) {
       writefln("tools: %d ms", (MonoTime.currTime - te).total!"msecs");
       if (results.length == 0) break;
       agent.history ~= llama_chat_message(toStringz("tool"), toStringz(results));
+      agent.condense();
     } while(true);
   } while(agent.running);
   return(0);
