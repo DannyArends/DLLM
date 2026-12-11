@@ -9,7 +9,6 @@ import std.array : appender, array, split;
 import std.conv : to;
 import std.process : environment;
 import std.format : format;
-import std.file : exists;
 import std.json : JSONValue, parseJSON;
 import std.path : baseName, buildPath, extension;
 import std.net.curl : download, get, HTTP, post;
@@ -96,7 +95,6 @@ string downloadImage(string url) {
 string downloadFile(string url, string filename) {
   try {
     string path = buildPath(CWD, filename.baseName);
-    if (path.exists) return(format("Error: file '%s' already exists", path));
     download(url, path);
     return(path);
   } catch (Exception e) { return("Error downloading file: " ~ e.msg); }

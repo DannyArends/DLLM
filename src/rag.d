@@ -5,9 +5,12 @@
 module rag;
 
 import includes;
-import utils;
+
+import std.file : mkdirRecurse;
+import std.path : dirName;
 
 import model : detokenize, LlamaModel, tokenize;
+import utils;
 
 const uint RAG_MAGIC = 0xBA610002;
 const size_t EMBED_MARGIN = 16;     /// Tokens reserved per chunk for the task prefix and special tokens
@@ -72,6 +75,7 @@ float cosineSimilarity(float[] a, float[] b) {
 
 // Save the RAG
 void save(ref RAG rag, string path, bool verbose = false) {
+  path.dirName.mkdirRecurse;  // Does nothing when it exists, a fresh checkout has no data/
   auto f = File(path, "wb");
   f.rawWrite((&RAG_MAGIC)[0..1]);
   ulong n = rag.index.length;

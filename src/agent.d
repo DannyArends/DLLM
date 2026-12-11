@@ -102,11 +102,9 @@ void clear(ref Agent agent) { llama_memory_clear(llama_get_memory(agent.ctx), tr
 string execute(ref Agent agent, const ToolCall[] calls) {
   size_t used = agent.kvPos + GEN_BUDGET;
   size_t room = llama_n_ctx(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0;  // Tokens left for the results
-  return calls.map!((call) {
-    return JSONValue(["tool": JSONValue(call.name), 
-                      "args": JSONValue(call.arguments), 
-                      "result": JSONValue(agent.fit(executeTool(call.name, call.arguments), room / calls.length))]).toString();
-  }).join;
+  return(calls.map!((call) {
+    return(JSONValue(["tool": JSONValue(call.name), "result": JSONValue(agent.fit(executeTool(call.name, call.arguments), room / calls.length))]).toString());
+  }).join);
 }
 
 // Generate a reponse

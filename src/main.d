@@ -78,8 +78,8 @@ int main(string[] args) {
   }
 
   ensurePythonImage();
-  agent.rag.load("workspace/RAG.bin");
-  scope(exit) agent.rag.save("workspace/RAG.bin");
+  agent.rag.load("data/RAG.bin");
+  scope(exit) agent.rag.save("data/RAG.bin");
 
   // Add the system prompt with tools
   agent.history ~= llama_chat_message(toStringz("system"),
