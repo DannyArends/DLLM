@@ -36,12 +36,12 @@ unittest {
   import std.regex : matchFirst, regex;
   import std.stdio : writefln;
 
-  check(base64Encode("hello"),        "aGVsbG8=", "base64Encode: basic");
-  check(base64Encode(""),             "",          "base64Encode: empty");
-  check(base64Decode("aGVsbG8="),     "hello",     "base64Decode: basic");
+  check(base64Encode("hello"), "aGVsbG8=", "base64Encode: basic");
+  check(base64Encode(""), "", "base64Encode: empty");
+  check(base64Decode("aGVsbG8="), "hello", "base64Decode: basic");
   check(base64Decode(base64Encode("roundtrip")), "roundtrip", "base64: roundtrip");
 
-  check(md5Hash(""),      "d41d8cd98f00b204e9800998ecf8427e", "md5Hash: empty");
+  check(md5Hash(""), "d41d8cd98f00b204e9800998ecf8427e", "md5Hash: empty");
   check(md5Hash("hello"), "5d41402abc4b2a76b9719d911017c592", "md5Hash: hello");
 
   check(sha256Hash(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256Hash: empty");

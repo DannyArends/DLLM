@@ -16,8 +16,7 @@ struct Summary {
   alias model this;
 }
 
-// Summarize a slice of chat history into a single condensed string.
-// Uses the summary model's own chat template and context.
+// Summarize a slice of chat history into a single condensed string, uses the summary model's own chat template and context.
 // Clears the summary model KV before and after to avoid state leakage.
 string summarize(ref Summary summary, llama_chat_message[] history) {
   llama_memory_clear(llama_get_memory(summary.ctx), true);
@@ -25,8 +24,8 @@ string summarize(ref Summary summary, llama_chat_message[] history) {
 
   // Flatten history into plain text for the summarization prompt
   auto msgs = appender!string;
-  foreach (msg; history) {
-    if (fromStringz(msg.role) == "tool") continue;  // skip tool results
+  foreach(msg; history) {
+    if(fromStringz(msg.role) == "tool") continue;  // skip tool results
     msgs ~= format("[%s]: %s\n", fromStringz(msg.role), fromStringz(msg.content));
   }
 
@@ -49,7 +48,7 @@ string summarize(ref Summary summary, llama_chat_message[] history) {
 // Tokenize and eval text into the summary model KV cache
 bool process(ref Summary summary, ref llama_pos pos, string text, bool add = true, bool parse = true) {
   auto tokens = summary.tokenize(text, add, parse);
-  if (tokens.length == 0) return true;
+  if(tokens.length == 0) return true;
 
   int n_batch = llama_n_batch(summary.ctx);
   llama_batch batch = llama_batch_init(n_batch, 0, 1);

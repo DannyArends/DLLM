@@ -124,12 +124,12 @@ LlamaModel loadWeights(const(char)*[] paths,
                        llama_model_params mp = llama_model_default_params(),
                        mtmd_context_params mcp = mtmd_context_params_default(),
                        bool verbose = false) {
-  if (verbose) writefln("Loading: '%s'", paths.map!fromStringz.join("', '"));
+  if(verbose) writefln("Loading: '%s'", paths.map!fromStringz.join("', '"));
   LlamaModel weights = {
     model: check(llama_model_load_from_file(paths[0], mp), "Failed to load model")
   };
   weights.vocab = check(llama_model_get_vocab(weights.model), "Failed to get vocabulary");
-  if (paths.length > 1) {
+  if(paths.length > 1) {
     weights.vision = check(mtmd_init_from_file(paths[1], weights.model, mcp), "Failed to load vision model");
   }
   return(weights);

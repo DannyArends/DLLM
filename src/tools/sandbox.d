@@ -23,8 +23,8 @@ mixin RegisterTools;
 @Tool("Execute code located at path in an isolated Docker sandbox, make sure path is an absolute path. Supported languages: 
 Python, Javascript, Bash, D, and R.", "w")
 string runCode(string language, string path) {
-  if (!exists(path)) return(format("Error: file '%s' does not exist", path));
-  if (isDir(path)) return(format("Error: path '%s' is a directory, not a file", path));
+  if(!exists(path)) return(format("Error: file '%s' does not exist", path));
+  if(isDir(path)) return(format("Error: path '%s' is a directory, not a file", path));
   string image;
   string lang_cmd;
   switch (language.toLower()) {
@@ -57,7 +57,7 @@ string runCode(string language, string path) {
     "sh", "-c", "cd /workspace && timeout -s KILL 60 " ~ lang_cmd  // lang_cmd = just the interpreter + /code
   ]);
   auto json = JSONValue(["exit_code": JSONValue(result.status), "output": JSONValue(result.output.strip())]);
-  if (result.status != 0) {
+  if(result.status != 0) {
     json["hint"] = "runCode has no network access, use downloadFile(url, filename) to get online data into the workspace";
   }
   return(json.toString());
@@ -68,7 +68,7 @@ string runCode(string language, string path) {
 void ensurePythonImage(ref Agent agent, string tag = "dllm-python") {
   // Check if image exists
   auto check = execute(["docker", "images", "-q", tag]);
-  if (check.output.strip().length > 0) return;
+  if(check.output.strip().length > 0) return;
 
   // Build from inline Dockerfile
   writeln("[docker] Building Python sandbox image...");
@@ -78,6 +78,6 @@ void ensurePythonImage(ref Agent agent, string tag = "dllm-python") {
   auto tmp = getTempPath(agent, "Dockerfile", "dock");  // no extension
   tmp.write(dockerfile);
   auto result = execute(["docker", "build", "-t", tag, "-f", tmp, "."]);
-  if (result.status != 0) writeln("[docker] Build failed: ", result.output);
+  if(result.status != 0) writeln("[docker] Build failed: ", result.output);
 }
 

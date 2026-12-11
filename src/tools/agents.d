@@ -43,16 +43,16 @@ string runChild(Swarm swarm, size_t id, string description) {
 string[] parseTasks(string tasks) {
   try {
     auto json = parseJSON(tasks);
-    if (json.type == JSONType.array) return(json.array.map!(t => t.type == JSONType.string ? t.str : t.toString).array);
+    if(json.type == JSONType.array) return(json.array.map!(t => t.type == JSONType.string ? t.str : t.toString).array);
   } catch (Exception e) { }  // Not JSON, a single task
   return([tasks]);
 }
 
 @Tool("Run sub-agents in parallel and return their final answers. tasks is a JSON array of task descriptions, a single task is also accepted. A sub-agent has the same tools but knows nothing of this conversation, so every task must be self-contained and name the files it needs. Use it for independent tasks.")
 string spawnAgent(ref Agent agent, string tasks) {
-  if (agent.id != 0) return("Error: sub-agents cannot spawn agents");
+  if(agent.id != 0) return("Error: sub-agents cannot spawn agents");
   auto list = parseTasks(tasks);
   auto jobs = list.map!(t => task!runChild(agent.swarm, agent.swarm.newId(), t)).array;
-  foreach (job; jobs) job.executeInNewThread();
+  foreach(job; jobs) job.executeInNewThread();
   return(JSONValue(zip(list, jobs).map!(p => JSONValue(["task": JSONValue(p[0]), "answer": JSONValue(p[1].yieldForce)])).array).toString());
 }

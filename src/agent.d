@@ -50,9 +50,9 @@ string prompt(ref Agent agent, bool addAssistant = true, size_t from = 0) {
 
 // Condense history when KV pressure exceeds threshold. Returns true if condensed.
 bool condense(ref Agent agent, float threshold = 0.60f, size_t keepTurns = 4) {
-  if (agent.kvPos < cast(size_t)(llama_n_ctx_seq(agent.ctx) * threshold)) return false;
+  if(agent.kvPos < cast(size_t)(llama_n_ctx_seq(agent.ctx) * threshold)) return false;
 
-  if (agent.id == 0) writeln("[condense] KV pressure, summarizing history...");
+  if(agent.id == 0) writeln("[condense] KV pressure, summarizing history...");
   auto sysMsg = agent.history[0];
   auto tail = agent.history.length > keepTurns ? agent.history[$ - keepTurns .. $] : [];
   auto head = agent.history.length > keepTurns ? agent.history[1 .. $ - keepTurns] : agent.history[1 .. $];
@@ -60,7 +60,7 @@ bool condense(ref Agent agent, float threshold = 0.60f, size_t keepTurns = 4) {
   synchronized(agent.swarm.summaryLock) summary = agent.summary.summarize(head);
   agent.history = [sysMsg, chatMessage("assistant", summary)] ~ tail;
   agent.kvMsgs = 0;
-  if (agent.id == 0) writefln("[condense] Done. ~%d chars.", summary.length);
+  if(agent.id == 0) writefln("[condense] Done. ~%d chars.", summary.length);
   return true;
 }
 
@@ -78,8 +78,8 @@ bool processNow(ref Agent agent, string text, bool add = true, bool parse = true
 
   // Evaluate into KV cache, only when tokenization succeeded
   auto r = (t != 0) ? t : mtmd_helper_eval_chunks(agent.vision, agent.ctx, chunks, agent.kvPos, agent.seq, llama_n_batch(agent.ctx), true, &agent.kvPos);
-  // if(agent.verbose)
-  if (agent.id == 0) writefln("prefill: %d tok, %d ms", chunks.nTokens, (MonoTime.currTime - t0).total!"msecs");
+
+  if(agent.id == 0) writefln("prefill: %d tok, %d ms", chunks.nTokens, (MonoTime.currTime - t0).total!"msecs");
 
   foreach(ref msg; agent.history) { msg.content = toStringz(fromStringz(msg.content).replace("<__media__>", "[media]")); }
   foreach(bmp; agent.bitmaps) mtmd_bitmap_free(bmp);
@@ -116,9 +116,8 @@ bool generate(ref Agent agent, out llama_token[] tokens, string text = "", bool 
   job.text = text; job.add = false; job.generate = true; job.stream = verbose;
   agent.swarm.submit(job);
   tokens = job.response;
-  if (verbose) {
-    if (time) { writef("\n===[%.1f tok/s, %d tok, sample %d ms, decode %d ms]", tokens.length * 1e6 / job.usTotal, tokens.length, job.usSample / 1000, job.usDecode / 1000); }
-    write("\n"); stdout.fflush();
-  }
+  if(time)
+    writef("\n===[%.1f tok/s, %d tok, sample %d ms, decode %d ms]", tokens.length * 1e6 / job.usTotal, tokens.length, job.usSample / 1000, job.usDecode / 1000);
+  write("\n"); stdout.fflush();
   return(job.ok);
 }
