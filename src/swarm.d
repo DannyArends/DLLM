@@ -50,12 +50,21 @@ final class Swarm {
   Job[] active;                   /// Jobs generating, only used by the scheduler thread
   llama_batch batch;              /// One token per sequence, only used by the scheduler thread
   Thread thread;                  /// The scheduler thread
+  Agent proto;                    /// Prototype of the sub-agents, the parts they share with the master
+  string grammar;                 /// GBNF grammar for the tool call sampler chains of the sub-agents
+  string system;                  /// System prompt of the sub-agents
+  Object summaryLock;             /// Monitor that serializes use of the summary model
+  bool[] busy;                    /// Sequences in use, sequence 0 belongs to the master
+  size_t started = 0;             /// Number of sub-agents started
 
   /** Create the swarm and start its scheduler thread */
   this(LlamaModel model) {
     this.model = model;
     mutex = new Mutex();
     cond = new Condition(mutex);
+    summaryLock = new Object();
+    busy = new bool[llama_n_seq_max(model.ctx)];
+    busy[0] = true;
     batch = llama_batch_init(llama_n_seq_max(model.ctx), 0, 1);
     thread = new Thread(&run);
     thread.start();
@@ -68,6 +77,28 @@ final class Swarm {
     cond.notifyAll();
     while (!job.done) cond.wait();
     return(job);
+  }
+
+  /** Take a free sequence, waits while all of them are in use */
+  llama_seq_id acquire() {
+    mutex.lock(); scope(exit) mutex.unlock();
+    while (true) {
+      foreach (seq, ref used; busy) { if (!used) { used = true; return(cast(llama_seq_id)seq); } }
+      cond.wait();
+    }
+  }
+
+  /** Give a sequence back, its KV cache must be cleared first */
+  void release(llama_seq_id seq) {
+    mutex.lock(); scope(exit) mutex.unlock();
+    busy[seq] = false;
+    cond.notifyAll();
+  }
+
+  /** The number of the next sub-agent, the master is 0 */
+  size_t newId() {
+    mutex.lock(); scope(exit) mutex.unlock();
+    return(++started);
   }
 
   /** End the scheduler thread, and free its batch */

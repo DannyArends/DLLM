@@ -7,16 +7,22 @@ module main;
 import includes;
 import utils;
 
-import agent : Agent, condense, prompt, process, generate, clean, clear;
+import agent : Agent, condense, prompt, process;
 import classify : classify, Verdict;
 import rag : RAG, load, save;
 import files : memento;
 import summary : Summary;
 import model : agentSamplers, embedding, context, free, freeSession, load, loadWeights, mCpu, mGpu, session;
 import sandbox : ensurePythonImage;
+import loop : turn;
 import swarm : Swarm;
 import time : currentDate;
-import tools : toolsToJSON, parse, buildJsonGrammar, execute;
+import tools : toolsToJSON, buildJsonGrammar;
+
+enum size_t MAX_AGENTS = 4;  /// Agents running at the same time: the master and its sub-agents
+
+/** The system prompt of an agent, with the tools it can use as JSON */
+string systemPrompt(string tools) { return(format(readText("templates/AGENT.md"), currentDate(), tools, memento.readText())); }
 
 int main(string[] args) {
   // Initialize Llama and set UTF-8 console output
@@ -40,18 +46,24 @@ int main(string[] args) {
   scope (exit) { weights.free(); }
 
   // Agent session with its own context and sampler chains (4096 / 8192 / 16384 [X] / 32768)
-  auto model = weights.session(context(32768, 1024, GGML_TYPE_Q8_0, true));
+  auto model = weights.session(context(MAX_AGENTS * 32768, 1024, GGML_TYPE_Q8_0, true, MAX_AGENTS));
   scope (exit) { model.freeSession(); }
-  model.agentSamplers(buildJsonGrammar());
+  auto grammar = buildJsonGrammar();
+  model.agentSamplers(grammar);
   auto swarm = new Swarm(model);
   scope (exit) { swarm.shutdown(); }
 
   // Agent structure and RAG
   auto agent = Agent(model: model, chat : llama_model_chat_template(model, null),
-                rag : RAG(model : embed), 
+                rag : new RAG(embed), 
                 summary : Summary(model : summary, chat: llama_model_chat_template(summary, null)),
                 swarm : swarm);
   scope (exit) { utils.free(agent); }
+
+  // What the sub-agents share with the master, and the system prompt without the tool to spawn agents
+  swarm.proto = agent;
+  swarm.grammar = grammar;
+  swarm.system = systemPrompt(toolsToJSON(["spawnAgent"]));
 
   // Classification mode: dub -- classify ["<state>" "<question>" "<optA>" "<optB>" ...]
   if (args.length > 1 && args[1] == "classify") {
@@ -78,11 +90,7 @@ int main(string[] args) {
   scope(exit) agent.rag.save("data/RAG.bin");
 
   // Add the system prompt with tools
-  agent.history ~= llama_chat_message(toStringz("system"),
-                                      toStringz(format(readText("templates/AGENT.md"),
-                                      currentDate(),
-                                      toolsToJSON(),
-                                      memento.readText())));
+  agent.history ~= llama_chat_message(toStringz("system"), toStringz(systemPrompt(toolsToJSON())));
   agent.process(agent.prompt(false));
   agent.kvMsgs = agent.history.length;
 
@@ -97,18 +105,7 @@ int main(string[] args) {
     }
     agent.history ~= llama_chat_message(toStringz("user"), toStringz(user));
     agent.condense();
-    do { // Agent tool calling loop
-      if(agent.kvMsgs == 0) agent.clear();  // Nothing reusable in the KV cache, start from scratch
-      llama_token[] tokens;
-      if(!agent.generate(tokens, agent.prompt(true, agent.kvMsgs))) { writeln("[ERROR] prompt evaluation failed"); break; }
-      auto response = agent.clean(tokens);
-      auto te = MonoTime.currTime;
-      auto results = agent.execute(response.parse());
-      writefln("tools: %d ms", (MonoTime.currTime - te).total!"msecs");
-      if (results.length == 0) break;
-      agent.history ~= llama_chat_message(toStringz("tool"), toStringz(results));
-      agent.condense();
-    } while(true);
+    agent.turn();
   } while(agent.running);
   return(0);
 }

@@ -11,8 +11,10 @@ data/
 src/
   main.d          — Entry point: model loading, sampler setup, agent init, interactive/oneshot loop
   model.d         — LlamaModel struct, load/free, tokenize/detokenize, context params
-  agent.d         — Agent struct, prompt generation, KV cache management, generate/clean/execute
-  rag.d           — RAG struct, chunk ingestion, embedding, cosine similarity, binary save/load
+  agent.d         — Agent struct, prompt generation, KV cache management, process/generate/clean
+  swarm.d         — Scheduler thread that owns the llama context: jobs, batched decode over sequences, sequence slots
+  loop.d          — The tool calling loop of an agent (turn), used by the master and the sub-agents
+  rag.d           — RAG class shared by all agents (monitor locked), chunk ingestion, embedding, cosine similarity, binary save/load
   summary.d       — Summary struct, history condensation using a separate CPU model
   tools.d         — Tool registry, @Tool UDA, RegisterTools mixin, JSON grammar, tool executor
   utils.d         — Shared imports, isSafePath, setupConsole, RAG binary I/O helpers
@@ -21,6 +23,7 @@ src/
     files.d       — File I/O tools: read, write, replace, grep, RAG ingest, image load, memento
     sandbox.d     — Docker sandboxed code execution (Python, JS, Bash, R, D)
     web.d         — webFetch, webSearch (Keenable API), downloadImage, downloadFile
+    agents.d      — spawnAgent: run sub-agents in parallel, each in its own sequence of the shared context
     time.d        — Date/time tools
     encoding.d    — Base64, MD5, SHA256, UUID
     counting.d    — Word count, string length, occurrence count

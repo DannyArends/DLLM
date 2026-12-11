@@ -21,11 +21,16 @@ struct LlamaModel {
   alias model this;
 }
 
-// Free the session resources (context and samplers), the weights stay valid for other sessions
-void freeSession(ref LlamaModel model) {
+// Free the sampler chains, the context and the weights stay valid
+void freeSamplers(ref LlamaModel model) {
   if (model.sampler) { llama_sampler_free(model.sampler);  model.sampler = null; }
   if (model.json) { llama_sampler_free(model.json);  model.json = null; model.grammar = null; }
   if (model.jsonFast) { llama_sampler_free(model.jsonFast);  model.jsonFast = null; }
+}
+
+// Free the session resources (context and samplers), the weights stay valid for other sessions
+void freeSession(ref LlamaModel model) {
+  model.freeSamplers();
   if (model.ctx) { llama_free(model.ctx); model.ctx = null; }
 }
 
@@ -148,6 +153,16 @@ void agentSamplers(ref LlamaModel model, string grammar) {
   llama_sampler_chain_add(model.json, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
   llama_sampler_chain_add(model.jsonFast, llama_sampler_init_temp(0.3f));
   llama_sampler_chain_add(model.jsonFast, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+}
+
+// A view of a session for another agent: the context and weights are shared, the sampler chains are its own
+LlamaModel view(LlamaModel session, string grammar, llama_sampler_chain_params sp = llama_sampler_chain_default_params()) {
+  LlamaModel result = session;
+  result.sampler = check(llama_sampler_chain_init(sp), "Failed to initialize sampler");
+  result.json = check(llama_sampler_chain_init(sp), "Failed to initialize json sampler");
+  result.jsonFast = check(llama_sampler_chain_init(sp), "Failed to initialize fast json sampler");
+  result.agentSamplers(grammar);
+  return(result);
 }
 
 // Load a model: the weights and one session

@@ -4,7 +4,7 @@
  */
 module tools;
 
-import std.algorithm : map;
+import std.algorithm : canFind, filter, map;
 import std.array : appender, array, join;
 import std.format : format;
 import std.json : JSONValue, parseJSON;
@@ -139,7 +139,7 @@ string executeTool(ref Agent agent, string toolName, JSONValue args) {
 // Execute all tool calls and format responses
 string execute(ref Agent agent, const ToolCall[] calls) {
   size_t used = agent.kvPos + GEN_BUDGET;
-  size_t room = llama_n_ctx_seq(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0;  // Tokens left for the results
+  size_t room = llama_n_ctx_seq(agent.ctx) > used ? llama_n_ctx_seq(agent.ctx) - used : 0;  // Tokens left for the results
   return(calls.map!((call) {
     return(JSONValue(["tool": JSONValue(call.name), 
                       "result": JSONValue(agent.fit(executeTool(agent, call.name, call.arguments), room / calls.length))]).toString());
@@ -147,11 +147,11 @@ string execute(ref Agent agent, const ToolCall[] calls) {
 }
 
 // Generate tools JSON for system prompt
-string toolsToJSON() {
+string toolsToJSON(const(string)[] exclude = []) {
   auto result = appender!string;
 
   result ~= "[";
-  foreach(i, tool; ALL_TOOLS) {
+  foreach(i, tool; ALL_TOOLS.filter!(t => !exclude.canFind(t.name)).array) {
     if (i > 0) result ~= ",";
 
     JSONValue properties = JSONValue.emptyObject;

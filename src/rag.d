@@ -22,10 +22,12 @@ struct Chunk {
   float[] embedding;              /// Text Embedding
 }
 
-struct RAG {
+final class RAG {
   LlamaModel model;               /// Model pointer
-  Chunk[] index = [];             /// Chunk index
+  Chunk[] index = [];             /// Chunk index, shared by all agents and guarded by the monitor of the RAG
   alias model this;
+
+  this(LlamaModel model) { this.model = model; }
 }
 
 // Compute embeddings for tokens
@@ -40,7 +42,8 @@ float[] embed(RAG rag, llama_token[] tokens, string task) {
 }
 
 // Ingest a document into the RAG using batchsize batches, shifted by 1/2 batchsize
-size_t[2] ingest(ref RAG rag, string txt, string origin = "unknown", bool verbose = false) {
+size_t[2] ingest(RAG rag, string txt, string origin = "unknown", bool verbose = false) {
+  synchronized(rag) {
   auto n_chunk = llama_n_batch(rag.ctx) - EMBED_MARGIN;
   llama_token[] all = rag.tokenize(txt, false);
   size_t nChunk = 0;
@@ -56,15 +59,18 @@ size_t[2] ingest(ref RAG rag, string txt, string origin = "unknown", bool verbos
     nChunk++;
   }
   return([all.length, nChunk]);
+  }
 }
 
 // Query the RAG
 string[] query(RAG rag, string query, int topK = 3, bool verbose = false) {
+  synchronized(rag) {
   float[] qEmbed = rag.embed(rag.tokenize(query, false), "search_query");
   auto scored = rag.index.map!(c => tuple(c.origin, c.text, cosineSimilarity(qEmbed, c.embedding))).array;
   auto ranked = scored.sort!((a, b) => a[2] > b[2]);
   if (verbose) { foreach(s; ranked.take(topK)) writefln("[RAG] score: %.4f origin: %s", s[2], s[0]); }
   return ranked.take(topK).map!(t => format("[%s] %s", t[0], t[1])).array;
+  }
 }
 
 // Cosine similarity between vectors a and b
@@ -74,7 +80,8 @@ float cosineSimilarity(float[] a, float[] b) {
 }
 
 // Save the RAG
-void save(ref RAG rag, string path, bool verbose = false) {
+void save(RAG rag, string path, bool verbose = false) {
+  synchronized(rag) {
   path.dirName.mkdirRecurse;  // Does nothing when it exists, a fresh checkout has no data/
   auto f = File(path, "wb");
   f.rawWrite((&RAG_MAGIC)[0..1]);
@@ -87,10 +94,12 @@ void save(ref RAG rag, string path, bool verbose = false) {
     f.writeRAG(chunk.embedding);
   }
   if (verbose) writefln("[RAG] Saving %d chunks", rag.index.length);
+  }
 }
 
 // Load the RAG
-void load(ref RAG rag, string path, bool verbose = false) {
+void load(RAG rag, string path, bool verbose = false) {
+  synchronized(rag) {
   if (!exists(path)) return;
   auto f = File(path, "rb");
   uint magic; f.rawRead((&magic)[0..1]);
@@ -104,6 +113,7 @@ void load(ref RAG rag, string path, bool verbose = false) {
                        f.readRAG!float());    // chunk.embedding
   }
   if (verbose) writefln("[RAG] Loaded %d chunks", rag.index.length);
+  }
 }
 
 
