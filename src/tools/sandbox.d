@@ -58,10 +58,11 @@ string runCode(string language, string path) {
     auto result = execute(args ~ [image,
       "sh", "-c", "cd /workspace && timeout -s KILL 60 " ~ lang_cmd  // lang_cmd = just the interpreter + /code
     ]);
-    return(JSONValue([
-      "exit_code": JSONValue(result.status),
-      "output":    JSONValue(result.output.strip())
-    ]).toString());
+    auto json = JSONValue(["exit_code": JSONValue(result.status), "output": JSONValue(result.output.strip())]);
+    if (result.status != 0) {
+      json["hint"] = "runCode has no network access, use downloadFile(url, filename) to get online data into the workspace";
+    }
+    return(json.toString());
   } catch (Exception e) { return(format("Error: %s", e.msg)); }
 }
 

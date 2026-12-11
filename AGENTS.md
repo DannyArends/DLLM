@@ -18,7 +18,7 @@ src/
   tools/
     files.d       — File I/O tools: read, write, replace, grep, RAG ingest, image load, memento
     sandbox.d     — Docker sandboxed code execution (Python, JS, Bash, R, D)
-    web.d         — webFetch, webSearch (SearxNG at localhost:8080), downloadImage
+    web.d         — webFetch, webSearch (Keenable API), downloadImage, downloadFile
     time.d        — Date/time tools
     encoding.d    — Base64, MD5, SHA256, UUID
     counting.d    — Word count, string length, occurrence count
@@ -76,7 +76,7 @@ See `deps/README.md` for llama.cpp build instructions. Then:
 ```shell
 dub build
 ```
-Requires: DMD/LDC/GDC, CUDA toolkit, Docker (for sandbox), SearxNG on localhost:8080 (for web search).
+Requires: DMD/LDC/GDC, CUDA toolkit, Docker (for sandbox), internet access (web search uses the Keenable API).
 
 ## Model Paths
 Currently hardcoded in `src/main.d` lines 26, 32, 36–37. Place models in `../LLMs/` relative to
