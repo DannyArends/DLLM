@@ -8,7 +8,8 @@ import std.array : appender, split;
 import std.conv : to;
 import std.json : JSONValue, parseJSON;
 import std.format : format;
-import std.path : extension;
+import std.file : exists;
+import std.path : baseName, buildPath, extension;
 import std.net.curl : download, get, HTTP;
 import std.regex : regex, replaceAll;
 import std.stdio : writefln;
@@ -20,6 +21,7 @@ import files : getTempPath;
 import rag : ingest;
 import tools : Tool, RegisterTools;
 import model : tokenize;
+import utils : CWD;
 
 mixin RegisterTools;
 
@@ -95,7 +97,16 @@ string downloadImage(string url) {
     string path = getTempPath("image", ext[1..$]);
     download(url, path);
     return(path);
-  } catch (Exception e) {
-    return("Error downloading image: " ~ e.msg);
-  }
+  } catch (Exception e) { return("Error downloading image: " ~ e.msg); }
 }
+
+@Tool("Download a file from a URL into the workspace under the given file name, returns the local file path. runCode has no network access and runs inside the workspace directory, so open the file there by its file name only.")
+string downloadFile(string url, string filename) {
+  try {
+    string path = buildPath(CWD, filename.baseName);
+    if (path.exists) return(format("Error: file '%s' already exists", path));
+    download(url, path);
+    return(path);
+  } catch (Exception e) { return("Error downloading file: " ~ e.msg); }
+}
+

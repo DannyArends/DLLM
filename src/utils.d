@@ -8,7 +8,7 @@ import includes;
 
 public import core.stdc.stdlib : exit;
 public import core.stdc.stdio : fflush;
-public import std.algorithm : any, count, endsWith, min, map, sort, sum;
+public import std.algorithm : any, canFind, count, endsWith, min, map, sort, sum;
 public import std.array : appender, array, replace, join, split;
 public import std.digest.md : md5Of, toHexString;
 public import std.format : format;
@@ -47,8 +47,7 @@ void free(T)(T agent) { foreach(file; agent.tmp) { if(file.exists()){ file.remov
 
 // No ouput, only warnings from llama layer
 extern(C) void silent_log(ggml_log_level level, const char* text, void* user_data) {
-  if(level == GGML_LOG_LEVEL_ERROR)
-    writef("%s", fromStringz(text));
+  if(level == GGML_LOG_LEVEL_ERROR || fromStringz(text).canFind("buffer size")) writef("%s", fromStringz(text));
 }
 
 // Setup console so windows can 'handle emoji'
