@@ -21,6 +21,7 @@ struct Agent {
   string[] tmp;                   /// List of tmp files to be cleaned on exit
   llama_pos kvPos = 0;            /// Current Key-Value cache position (in tokens)
   size_t kvMsgs = 0;              /// Number of history messages the KV cache currently represents
+  llama_seq_id seq = 0;           /// Sequence id of the agent in the shared context
   RAG rag;                        /// Retrieval-Augmented Generation model
   Summary summary;                /// Summary model
   bool running = true;            /// Is the agent running (false = OneShot)
@@ -46,7 +47,7 @@ string prompt(ref Agent agent, bool addAssistant = true, size_t from = 0) {
 
 // Condense history when KV pressure exceeds threshold. Returns true if condensed.
 bool condense(ref Agent agent, float threshold = 0.60f, size_t keepTurns = 4) {
-  if (agent.kvPos < cast(size_t)(llama_n_ctx(agent.ctx) * threshold)) return false;
+  if (agent.kvPos < cast(size_t)(llama_n_ctx_seq(agent.ctx) * threshold)) return false;
 
   writeln("[condense] KV pressure, summarizing history...");
   auto sysMsg = agent.history[0];
@@ -72,7 +73,7 @@ bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
   auto t = mtmd_tokenize(agent.vision, chunks, &input, agent.bitmaps.ptr, agent.bitmaps.length);
 
   // Evaluate into KV cache, only when tokenization succeeded
-  auto r = (t != 0) ? t : mtmd_helper_eval_chunks(agent.vision, agent.ctx, chunks, agent.kvPos, 0, llama_n_batch(agent.ctx), true, &agent.kvPos);
+  auto r = (t != 0) ? t : mtmd_helper_eval_chunks(agent.vision, agent.ctx, chunks, agent.kvPos, agent.seq, llama_n_batch(agent.ctx), true, &agent.kvPos);
   // if(agent.verbose)
   writefln("prefill: %d tok, %d ms", chunks.nTokens, (MonoTime.currTime - t0).total!"msecs");
 
@@ -92,7 +93,7 @@ string clean(ref Agent agent, llama_token[] tokens) {
 }
 
 // Clear the KV-cache
-void clear(ref Agent agent) { llama_memory_clear(llama_get_memory(agent.ctx), true); agent.kvPos = 0; agent.kvMsgs = 0; }
+void clear(ref Agent agent) { llama_memory_seq_rm(llama_get_memory(agent.ctx), agent.seq, -1, -1); agent.kvPos = 0; agent.kvMsgs = 0; }
 
 // Generate a reponse
 llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
@@ -108,7 +109,7 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
   long usSample = 0, usDecode = 0;
   auto t0 = MonoTime.currTime;
 
-  for(i = 0; i < (llama_n_ctx(agent.ctx) - agent.kvPos); i++) {
+  for(i = 0; i < (llama_n_ctx_seq(agent.ctx) - agent.kvPos); i++) {
     // Figure out the sampler, and sample a token
     llama_token token;
     auto ts = MonoTime.currTime;
@@ -137,7 +138,7 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
     if(!inToolCall && tBuf.endsWith("<tool_call>")) { inToolCall = true;  tBuf = ""; }
     if(inToolCall && tBuf.endsWith("</tool_call>")) { inToolCall = false; tBuf = ""; llama_sampler_reset(agent.json); }
     auto td = MonoTime.currTime;
-    auto ok = agent.decode(batch, token, agent.kvPos + cast(int)response.length - 1);
+    auto ok = agent.decode(batch, token, agent.kvPos + cast(int)response.length - 1, agent.seq);
     llama_synchronize(agent.ctx);
     usDecode += (MonoTime.currTime - td).total!"usecs";
     if(!ok) break;

@@ -139,7 +139,7 @@ string executeTool(ref Agent agent, string toolName, JSONValue args) {
 // Execute all tool calls and format responses
 string execute(ref Agent agent, const ToolCall[] calls) {
   size_t used = agent.kvPos + GEN_BUDGET;
-  size_t room = llama_n_ctx(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0;  // Tokens left for the results
+  size_t room = llama_n_ctx_seq(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0;  // Tokens left for the results
   return(calls.map!((call) {
     return(JSONValue(["tool": JSONValue(call.name), 
                       "result": JSONValue(agent.fit(executeTool(agent, call.name, call.arguments), room / calls.length))]).toString());

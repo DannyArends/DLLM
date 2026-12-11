@@ -87,7 +87,7 @@ int main(string[] args) {
   string user = !agent.running ? args[($-1)] : "";
   do {
     if (agent.running) {
-      writef("=== You [%.1f/%.1fkb]: ", agent.kvPos / 1024f, llama_n_ctx(agent.ctx) / 1024f); stdout.fflush();
+      writef("=== You [%.1f/%.1fkb]: ", agent.kvPos / 1024f, llama_n_ctx_seq(agent.ctx) / 1024f); stdout.fflush();
       user = readln().strip();
       if (user == "" || user == "exit" || user == "quit") break;
     }

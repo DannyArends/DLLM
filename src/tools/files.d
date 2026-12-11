@@ -64,7 +64,7 @@ string readFile(ref Agent agent, string path, string start = "1", string end = "
     if (s >= e) return("Error: start after end");
     auto ret = lines[s..e].join("\n");
     auto n = agent.tokenize(ret);
-    if(n.length > (0.2 * llama_n_ctx(agent.ctx))) return("Error: tokens exceed KV-window, please use a smaller range or readFileIntoRAG");
+    if(n.length > (0.2 * llama_n_ctx_seq(agent.ctx))) return("Error: tokens exceed KV-window, please use a smaller range or readFileIntoRAG");
     return ret;
   } catch (Exception e) { return format("Error: %s", e.msg); }
 }

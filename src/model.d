@@ -41,13 +41,15 @@ llama_model_params mCpu() { llama_model_params mp = llama_model_default_params()
 llama_model_params mGpu() { llama_model_params mp = llama_model_default_params(); mp.n_gpu_layers = -1; return(mp); }
 
 // Model context paramters
-llama_context_params context(uint32_t n_ctx = 16384, uint32_t n_batch = 512, ggml_type type = GGML_TYPE_Q8_0, bool KQVonGpu = true) {
+llama_context_params context(uint32_t n_ctx = 16384, uint32_t n_batch = 512, ggml_type type = GGML_TYPE_Q8_0, bool KQVonGpu = true, uint32_t nSeq = 1) {
   llama_context_params cp = llama_context_default_params();
   cp.n_ctx = n_ctx; cp.n_batch = n_batch; cp.n_ubatch = n_batch; 
   cp.n_threads = totalCPUs; cp.n_threads_batch = totalCPUs;
   cp.type_k = type; cp.type_v = type;
   cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO; 
-  cp.op_offload = true; cp.offload_kqv = KQVonGpu; cp.no_perf = true; cp.n_outputs_max = 1;
+  cp.op_offload = true; cp.offload_kqv = KQVonGpu; cp.no_perf = true;
+  cp.n_seq_max = nSeq; cp.n_outputs_max = nSeq;
+  if (nSeq > 1) cp.kv_unified = false;
   return(cp);
 }
 
@@ -89,10 +91,10 @@ string fit(LlamaModel model, string text, size_t maxTokens) {
 }
 
 // Decode a single token at position pos into the KV cache; false on failure
-bool decode(ref LlamaModel model, ref llama_batch batch, llama_token token, llama_pos pos) {
+bool decode(ref LlamaModel model, ref llama_batch batch, llama_token token, llama_pos pos, llama_seq_id seq = 0) {
   batch.token[0] = token; batch.pos[0] = pos;
-  batch.logits[0] = 1;    batch.n_tokens = 1;
-  batch.n_seq_id[0] = 1;  batch.seq_id[0][0] = 0;
+  batch.logits[0] = 1; batch.n_tokens = 1;
+  batch.n_seq_id[0] = 1;  batch.seq_id[0][0] = seq;
   return(llama_decode(model.ctx, batch) == 0);
 }
 
