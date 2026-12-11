@@ -14,6 +14,7 @@ import files : memento;
 import summary : Summary;
 import model : agentSamplers, embedding, context, free, freeSession, load, loadWeights, mCpu, mGpu, session;
 import sandbox : ensurePythonImage;
+import swarm : Swarm;
 import time : currentDate;
 import tools : toolsToJSON, parse, buildJsonGrammar, execute;
 
@@ -42,11 +43,14 @@ int main(string[] args) {
   auto model = weights.session(context(32768, 1024, GGML_TYPE_Q8_0, true));
   scope (exit) { model.freeSession(); }
   model.agentSamplers(buildJsonGrammar());
+  auto swarm = new Swarm(model);
+  scope (exit) { swarm.shutdown(); }
 
   // Agent structure and RAG
   auto agent = Agent(model: model, chat : llama_model_chat_template(model, null),
                 rag : RAG(model : embed), 
-                summary : Summary(model : summary, chat: llama_model_chat_template(summary, null)) );
+                summary : Summary(model : summary, chat: llama_model_chat_template(summary, null)),
+                swarm : swarm);
   scope (exit) { utils.free(agent); }
 
   // Classification mode: dub -- classify ["<state>" "<question>" "<optA>" "<optB>" ...]
@@ -95,8 +99,8 @@ int main(string[] args) {
     agent.condense();
     do { // Agent tool calling loop
       if(agent.kvMsgs == 0) agent.clear();  // Nothing reusable in the KV cache, start from scratch
-      if(!agent.process(agent.prompt(true, agent.kvMsgs), false)) { writeln("[ERROR] prompt evaluation failed"); break; }
-      auto tokens = agent.generate();
+      llama_token[] tokens;
+      if(!agent.generate(tokens, agent.prompt(true, agent.kvMsgs))) { writeln("[ERROR] prompt evaluation failed"); break; }
       auto response = agent.clean(tokens);
       auto te = MonoTime.currTime;
       auto results = agent.execute(response.parse());

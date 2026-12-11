@@ -7,9 +7,10 @@ module agent;
 import includes;
 import utils;
 
-import model : clean, decode, detokenize, LlamaModel, tokenOf, tokenize;
+import model : clean, detokenize, LlamaModel, tokenize;
 import rag : RAG;
 import summary : Summary, summarize;
+import swarm : Job, Swarm;
 
 enum size_t GEN_BUDGET = 2048;  /// Tokens reserved for the model's next response, also told to the model
 
@@ -24,6 +25,7 @@ struct Agent {
   llama_seq_id seq = 0;           /// Sequence id of the agent in the shared context
   RAG rag;                        /// Retrieval-Augmented Generation model
   Summary summary;                /// Summary model
+  Swarm swarm;                    /// Scheduler thread that owns the llama context
   bool running = true;            /// Is the agent running (false = OneShot)
   bool verbose = false;           /// verbose output
   alias model this;
@@ -61,7 +63,7 @@ bool condense(ref Agent agent, float threshold = 0.60f, size_t keepTurns = 4) {
 }
 
 // Process text (with optional images) and eval into KV cache, updating kvPos
-bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
+bool processNow(ref Agent agent, string text, bool add = true, bool parse = true) {
   mtmd_input_chunks* chunks = mtmd_input_chunks_init();
   scope(exit) mtmd_input_chunks_free(chunks);
 
@@ -92,61 +94,29 @@ string clean(ref Agent agent, llama_token[] tokens) {
   return(noThink);
 }
 
-// Clear the KV-cache
-void clear(ref Agent agent) { llama_memory_seq_rm(llama_get_memory(agent.ctx), agent.seq, -1, -1); agent.kvPos = 0; agent.kvMsgs = 0; }
+// Process text (with optional images) into the sequence of the agent, on the scheduler thread
+bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
+  auto job = new Job(&agent);
+  job.text = text; job.add = add; job.parse = parse;
+  return(agent.swarm.submit(job).ok);
+}
 
-// Generate a reponse
-llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
-  llama_batch batch = llama_batch_init(llama_n_batch(agent.ctx), 0, 1);
-  scope(exit) llama_batch_free(batch);
+// Clear the KV-cache of the agent
+void clear(ref Agent agent) {
+  auto job = new Job(&agent);
+  job.clear = true;
+  agent.swarm.submit(job);
+}
 
-  llama_token im_start = agent.tokenOf("<|im_start|>");
-  llama_token[] response;
-  string tBuf;
-  enum size_t MAX_TAG = "</tool_call>".length;
-  bool inToolCall = false;
-  size_t i = 0;
-  long usSample = 0, usDecode = 0;
-  auto t0 = MonoTime.currTime;
-
-  for(i = 0; i < (llama_n_ctx_seq(agent.ctx) - agent.kvPos); i++) {
-    // Figure out the sampler, and sample a token
-    llama_token token;
-    auto ts = MonoTime.currTime;
-    if (agent.json && inToolCall) {  // Sample without the grammar, apply it to the full vocabulary only when it rejects the token
-      token = llama_sampler_sample(agent.jsonFast, agent.ctx, -1);
-      auto single = llama_token_data(token, 1.0f, 0.0f);
-      auto candidates = llama_token_data_array(&single, 1, -1, false);
-      llama_sampler_apply(agent.grammar, &candidates);
-      if (candidates.data[0].logit == -float.infinity) { token = llama_sampler_sample(agent.json, agent.ctx, -1); }
-      else { llama_sampler_accept(agent.json, token); }
-    } else { token = llama_sampler_sample(agent.sampler, agent.ctx, -1); }
-    usSample += (MonoTime.currTime - ts).total!"usecs";
-
-    // Break on EOG, continue on null & start tokens
-    if(llama_vocab_is_eog(agent.vocab, token)){ break; }
-    if(im_start != LLAMA_TOKEN_NULL && token == im_start){ break; }
-
-    // Add the token, detokenize, and print
-    response ~= token;
-    string strTok = agent.detokenize([token]);
-    if(verbose) { write(strTok); if(i % 20 == 0){ stdout.fflush(); } }
-
-    // Add string representation of token, and check for tool call
-    tBuf ~= strTok;
-    if(tBuf.length > MAX_TAG) tBuf = tBuf[$ - MAX_TAG .. $];
-    if(!inToolCall && tBuf.endsWith("<tool_call>")) { inToolCall = true;  tBuf = ""; }
-    if(inToolCall && tBuf.endsWith("</tool_call>")) { inToolCall = false; tBuf = ""; llama_sampler_reset(agent.json); }
-    auto td = MonoTime.currTime;
-    auto ok = agent.decode(batch, token, agent.kvPos + cast(int)response.length - 1, agent.seq);
-    llama_synchronize(agent.ctx);
-    usDecode += (MonoTime.currTime - td).total!"usecs";
-    if(!ok) break;
+// Evaluate text into the sequence of the agent, then generate a reponse. Returns false when evaluating the text failed
+bool generate(ref Agent agent, out llama_token[] tokens, string text = "", bool verbose = true, bool time = true) {
+  auto job = new Job(&agent);
+  job.text = text; job.add = false; job.generate = true; job.stream = verbose;
+  agent.swarm.submit(job);
+  tokens = job.response;
+  if (time) { 
+    writef("\n===[%.1f tok/s, %d tok, sample %d ms, decode %d ms]", tokens.length * 1e6 / job.usTotal, tokens.length, job.usSample / 1000, job.usDecode / 1000);
   }
-  //if(verbose) {
-    if (time) { writef("\n===[%.1f tok/s, %d tok, sample %d ms, decode %d ms]", i * 1000.0 / (MonoTime.currTime - t0).total!"msecs", i, usSample / 1000, usDecode / 1000); }
-    write("\n"); stdout.fflush();
-  //}
-  agent.kvPos += response.length;
-  return(response);
+  write("\n"); stdout.fflush();
+  return(job.ok);
 }
