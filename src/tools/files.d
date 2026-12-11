@@ -137,7 +137,8 @@ string writeFile(ref Agent agent, string content, string extension = "txt") {
 }
 
 @Tool("Write a Memento to your future self, returns nothing")
-string writeMemento(string content) {
+string writeMemento(ref Agent agent, string content) {
+  if (agent.id != 0) return("Error: only the master agent writes the memento");
   try {
     memento.write(content);
     writefln("=== Wrote to '%s'", memento);

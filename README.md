@@ -35,6 +35,7 @@ Execute with prompt to OneShot:
   dub -- "How is the weather in Newcastle upon Tyne (UK) ?"
   dub -- "Fetch the Bitcoin price history online, plot it as a chart and save to workspace"
   dub -- "Think about then tell me, a story about math, 4 lines of text and be creative!"
+  dub -- "Use spawnAgent with a JSON array of three tasks: (1) write a python script that prints the primes below 100 and run it, (2) the same for the fibonacci numbers below 1000, (3) the same for the squares below 500. Report the three outputs."
 ```
 
 Or start an interactive session:

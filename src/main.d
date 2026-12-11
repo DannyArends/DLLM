@@ -60,10 +60,10 @@ int main(string[] args) {
                 swarm : swarm);
   scope (exit) { utils.free(agent); }
 
-  // What the sub-agents share with the master, and the system prompt without the tool to spawn agents
+  // What the sub-agents share with the master, and the system prompt without the tools only the master uses
   swarm.proto = agent;
   swarm.grammar = grammar;
-  swarm.system = systemPrompt(toolsToJSON(["spawnAgent"]));
+  swarm.system = systemPrompt(toolsToJSON(["spawnAgent", "writeMemento"]));
 
   // Classification mode: dub -- classify ["<state>" "<question>" "<optA>" "<optB>" ...]
   if (args.length > 1 && args[1] == "classify") {

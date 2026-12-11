@@ -56,6 +56,8 @@ final class Swarm {
   Object summaryLock;             /// Monitor that serializes use of the summary model
   bool[] busy;                    /// Sequences in use, sequence 0 belongs to the master
   size_t started = 0;             /// Number of sub-agents started
+  size_t[] stepsAt;               /// Number of batched decodes by the number of jobs in the batch
+  long[] usAt;                    /// Time spent in batched decodes by the number of jobs in the batch
 
   /** Create the swarm and start its scheduler thread */
   this(LlamaModel model) {
@@ -65,6 +67,8 @@ final class Swarm {
     summaryLock = new Object();
     busy = new bool[llama_n_seq_max(model.ctx)];
     busy[0] = true;
+    stepsAt = new size_t[busy.length + 1];
+    usAt = new long[busy.length + 1];
     batch = llama_batch_init(llama_n_seq_max(model.ctx), 0, 1);
     thread = new Thread(&run);
     thread.start();
@@ -108,6 +112,7 @@ final class Swarm {
     cond.notifyAll();
     mutex.unlock();
     thread.join();
+    foreach (jobs, steps; stepsAt) { if (steps > 0) writefln("[swarm] %d jobs per decode: %d steps, %.1f ms per step, %.1f tok/s", jobs, steps, usAt[jobs] / 1000.0 / steps, jobs * steps * 1e6 / usAt[jobs]); }
     llama_batch_free(batch);
   }
 
@@ -163,6 +168,7 @@ final class Swarm {
     bool ok = llama_decode(model.ctx, batch) == 0;
     llama_synchronize(model.ctx);
     long usDecode = (MonoTime.currTime - td).total!"usecs";
+    stepsAt[active.length]++; usAt[active.length] += usDecode;
 
     Job[] next;
     foreach (row, job; active) {
