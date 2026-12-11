@@ -6,6 +6,8 @@ It runs a three-model pipeline and exposes an extensible tool system to the agen
 
 ## Repository Layout
 ```
+data/
+  RAG.bin         — Persisted RAG index (binary, native-endian, magic 0xBA610002)
 src/
   main.d          — Entry point: model loading, sampler setup, agent init, interactive/oneshot loop
   model.d         — LlamaModel struct, load/free, tokenize/detokenize, context params
@@ -26,8 +28,6 @@ templates/
   AGENT.md        — System prompt template (format args: date, toolsJSON, memento)
   SUMMARY.md      — Summary model system prompt
   MEMENTO.md      — Persistent agent memory, written by writeMemento tool
-workspace/
-  RAG.bin         — Persisted RAG index (binary, native-endian, magic 0xBA610002)
 deps/
   llama.cpp/      — llama.cpp submodule, must be built before DLLM
 ```

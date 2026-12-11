@@ -11,7 +11,7 @@ import std.process : environment;
 import std.format : format;
 import std.json : JSONValue, parseJSON;
 import std.path : baseName, buildPath, extension;
-import std.net.curl : download, get, HTTP, post;
+import std.net.curl : download, get, HTTP;
 import std.regex : regex, replaceAll;
 import std.stdio : writefln;
 import std.string : strip, fromStringz;

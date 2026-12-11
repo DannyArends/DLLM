@@ -54,7 +54,6 @@ string runCode(string language, string path) {
       "-v", path ~ ":/code:ro",
       "-v", CWD ~ ":/workspace"];
     version(Posix) args ~= ["--user", format("%d:%d", getuid(), getgid())];
-    if (exists(CWD ~ "RAG.bin")) args ~= ["--mount", format("type=bind,source=%sRAG.bin,target=/workspace/RAG.bin,readonly", CWD)];
     auto result = execute(args ~ [image,
       "sh", "-c", "cd /workspace && timeout -s KILL 60 " ~ lang_cmd  // lang_cmd = just the interpreter + /code
     ]);
