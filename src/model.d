@@ -21,13 +21,18 @@ struct LlamaModel {
   alias model this;
 }
 
-// Free LlamaModel resources
-void free(ref LlamaModel model) {
-  if (model.vision) { mtmd_free(model.vision); model.vision = null; }
+// Free the session resources (context and samplers), the weights stay valid for other sessions
+void freeSession(ref LlamaModel model) {
   if (model.sampler) { llama_sampler_free(model.sampler);  model.sampler = null; }
   if (model.json) { llama_sampler_free(model.json);  model.json = null; model.grammar = null; }
   if (model.jsonFast) { llama_sampler_free(model.jsonFast);  model.jsonFast = null; }
   if (model.ctx) { llama_free(model.ctx); model.ctx = null; }
+}
+
+// Free the session and the weights, no session made from these weights may be used afterwards
+void free(ref LlamaModel model) {
+  if (model.vision) { mtmd_free(model.vision); model.vision = null; }
+  model.freeSession();
   if (model.model) { llama_model_free(model.model); model.model = null; }
 }
 
@@ -102,26 +107,55 @@ llama_token tokenOf(LlamaModel model, string token = "<|im_start|>") {
   return((im_start_tokens.length == 1) ? im_start_tokens[0] : LLAMA_TOKEN_NULL);
 }
 
-// Load a model
+// Load the weights of a model, and its vision projector when a second path is given
+LlamaModel loadWeights(const(char)*[] paths,
+                       llama_model_params mp = llama_model_default_params(),
+                       mtmd_context_params mcp = mtmd_context_params_default(),
+                       bool verbose = false) {
+  if (verbose) writefln("Loading: '%s'", paths.map!fromStringz.join("', '"));
+  LlamaModel weights = {
+    model: check(llama_model_load_from_file(paths[0], mp), "Failed to load model")
+  };
+  weights.vocab = check(llama_model_get_vocab(weights.model), "Failed to get vocabulary");
+  if (paths.length > 1) {
+    weights.vision = check(mtmd_init_from_file(paths[1], weights.model, mcp), "Failed to load vision model");
+  }
+  return(weights);
+}
+
+// Create a session on shared weights: a fresh context and empty sampler chains, the weights stay owned by the caller
+LlamaModel session(LlamaModel weights,
+                   llama_context_params cp = llama_context_default_params(),
+                   llama_sampler_chain_params sp = llama_sampler_chain_default_params()) {
+  LlamaModel result = weights;
+  result.ctx = check(llama_init_from_model(result.model, cp), "Failed to create context");
+  result.sampler = check(llama_sampler_chain_init(sp), "Failed to initialize sampler");
+  result.json = check(llama_sampler_chain_init(sp), "Failed to initialize json sampler");
+  result.jsonFast = check(llama_sampler_chain_init(sp), "Failed to initialize fast json sampler");
+  return(result);
+}
+
+// Fill the sampler chains of an agent session: conversation, tool calls constrained by the GBNF grammar, and the unconstrained tool call chain
+void agentSamplers(ref LlamaModel model, string grammar) {
+  llama_sampler_chain_add(model.sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(model.vocab), 64, 1.1f, 0.0f, 0.0f));
+  llama_sampler_chain_add(model.sampler, llama_sampler_init_temp(0.7f));
+  llama_sampler_chain_add(model.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+  model.grammar = llama_sampler_init_grammar(model.vocab, grammar.toStringz(), "root");
+  llama_sampler_chain_add(model.json, llama_sampler_init_temp(0.3f));
+  llama_sampler_chain_add(model.json, model.grammar);
+  llama_sampler_chain_add(model.json, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+  llama_sampler_chain_add(model.jsonFast, llama_sampler_init_temp(0.3f));
+  llama_sampler_chain_add(model.jsonFast, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+}
+
+// Load a model: the weights and one session
 LlamaModel load(const(char)*[] paths,
                 llama_model_params mp = llama_model_default_params(),
                 llama_context_params cp = llama_context_default_params(),
                 llama_sampler_chain_params sp = llama_sampler_chain_default_params(),
                 mtmd_context_params mcp = mtmd_context_params_default(),
                 bool verbose = false) {
-  if (verbose) writefln("Loading: '%s'", paths.map!fromStringz.join("', '"));
-  LlamaModel model = {
-    model: check(llama_model_load_from_file(paths[0], mp), "Failed to load model")
-  };
-  model.ctx = check(llama_init_from_model(model, cp), "Failed to create context");
-  model.vocab = check(llama_model_get_vocab(model), "Failed to get vocabulary");
-  model.sampler = check(llama_sampler_chain_init(sp), "Failed to initialize sampler");
-  model.json = check(llama_sampler_chain_init(sp), "Failed to initialize json sampler");
-  model.jsonFast = check(llama_sampler_chain_init(sp), "Failed to initialize fast json sampler");
-  if (paths.length > 1) {
-    model.vision = check(mtmd_init_from_file(paths[1], model, mcp), "Failed to load vision model");
-  }
-  return(model);
+  return(loadWeights(paths, mp, mcp, verbose).session(cp, sp));
 }
 
 unittest {

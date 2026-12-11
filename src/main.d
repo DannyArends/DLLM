@@ -12,7 +12,7 @@ import classify : classify, Verdict;
 import rag : RAG, load, save;
 import files : memento;
 import summary : Summary;
-import model : load, mGpu, mCpu, context, embedding, free;
+import model : agentSamplers, embedding, context, free, freeSession, load, loadWeights, mCpu, mGpu, session;
 import sandbox : ensurePythonImage;
 import time : currentDate;
 import tools : toolsToJSON, parse, buildJsonGrammar, execute;
@@ -33,23 +33,15 @@ int main(string[] args) {
   auto embed = load(["../LLMs/nomic-embed-text-v1.5.Q4_K_M.gguf"], mCpu(), embedding(1024));
   scope (exit) { embed.free(); }
 
-  // GPU: Agentic thinking model & high temp sampler chain (4096 / 8192 / 16384 [X] / 32768)
-  auto model = load(["../LLMs/Qwen3.5-4B-Q4_K_M.gguf", 
-                     "../LLMs/mmproj-Qwen3.5-4B-F16.gguf"], mGpu(), context(32768, 1024, GGML_TYPE_Q8_0, true));
-  scope (exit) { model.free(); }
+  // GPU: Agentic thinking model weights, shared by all agent sessions
+  auto weights = loadWeights(["../LLMs/Qwen3.5-4B-Q4_K_M.gguf", 
+                              "../LLMs/mmproj-Qwen3.5-4B-F16.gguf"], mGpu());
+  scope (exit) { weights.free(); }
 
-  // Conversational sampler
-  llama_sampler_chain_add(model.sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(model.vocab), 64, 1.1f, 0.0f, 0.0f));
-  llama_sampler_chain_add(model.sampler, llama_sampler_init_temp(0.7f));
-  llama_sampler_chain_add(model.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-
-  // JSON sampler
-  model.grammar = llama_sampler_init_grammar(model.vocab, buildJsonGrammar().toStringz(), "root");
-  llama_sampler_chain_add(model.json, llama_sampler_init_temp(0.3f));
-  llama_sampler_chain_add(model.json, model.grammar);
-  llama_sampler_chain_add(model.json, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-  llama_sampler_chain_add(model.jsonFast, llama_sampler_init_temp(0.3f));
-  llama_sampler_chain_add(model.jsonFast, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+  // Agent session with its own context and sampler chains (4096 / 8192 / 16384 [X] / 32768)
+  auto model = weights.session(context(32768, 1024, GGML_TYPE_Q8_0, true));
+  scope (exit) { model.freeSession(); }
+  model.agentSamplers(buildJsonGrammar());
 
   // Agent structure and RAG
   auto agent = Agent(model: model, chat : llama_model_chat_template(model, null),

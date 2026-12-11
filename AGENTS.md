@@ -51,8 +51,8 @@ activated during tool call generation.
 **Path safety:** `isSafePath(path, "r")` restricts to `CRD` (project root).
 `isSafePath(path, "w")` restricts to `CWD` (workspace/ only). Always call the correct variant.
 
-**Global agent singleton:** `__gshared Agent agent` in `agent.d` is used by tool callbacks.
-Not thread-safe by design — single-user CLI only.
+**Tools and the agent:** a tool may declare `ref Agent agent` as its first parameter. `RegisterTools` 
+passes it in and hides it from the model's tool schema.
 
 ## Adding a New Tool
 1. Create or pick a file in `src/tools/`
