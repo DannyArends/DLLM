@@ -88,6 +88,7 @@ int main(string[] args) {
                                       toolsToJSON(),
                                       memento.readText())));
   agent.process(agent.prompt(false));
+  agent.kvMsgs = agent.history.length;
 
   // Oneshot or interactive mode ?
   agent.running = !(args.length > 1);
@@ -101,8 +102,8 @@ int main(string[] args) {
     agent.history ~= llama_chat_message(toStringz("user"), toStringz(user));
     agent.condense();
     do { // Agent tool calling loop
-      agent.clear();
-      if(!agent.process(agent.prompt(), false)) { writeln("[ERROR] prompt evaluation failed"); break; }
+      if(agent.kvMsgs == 0) agent.clear();  // Nothing reusable in the KV cache, start from scratch
+      if(!agent.process(agent.prompt(true, agent.kvMsgs), false)) { writeln("[ERROR] prompt evaluation failed"); break; }
       auto tokens = agent.generate();
       auto response = agent.clean(tokens);
       auto te = MonoTime.currTime;
