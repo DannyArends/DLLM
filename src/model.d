@@ -95,11 +95,16 @@ string fit(LlamaModel model, string text, size_t maxTokens) {
   return(sanitize(model.detokenize(tokens[0 .. head]) ~ "\n[... truncated ...]\n" ~ model.detokenize(tokens[$ - (maxTokens - head) .. $])));
 }
 
+// Fill a row of a batch: a token at a position of a sequence, and if the logits of it are wanted
+void setRow(ref llama_batch batch, size_t row, llama_token token, llama_pos pos, llama_seq_id seq, bool logits = true) {
+  batch.token[row] = token; batch.pos[row] = pos;
+  batch.n_seq_id[row] = 1; batch.seq_id[row][0] = seq;
+  batch.logits[row] = logits;
+}
+
 // Decode a single token at position pos into the KV cache; false on failure
 bool decode(ref LlamaModel model, ref llama_batch batch, llama_token token, llama_pos pos, llama_seq_id seq = 0) {
-  batch.token[0] = token; batch.pos[0] = pos;
-  batch.logits[0] = 1; batch.n_tokens = 1;
-  batch.n_seq_id[0] = 1;  batch.seq_id[0][0] = seq;
+  batch.setRow(0, token, pos, seq); batch.n_tokens = 1;
   return(llama_decode(model.ctx, batch) == 0);
 }
 
@@ -130,15 +135,20 @@ LlamaModel loadWeights(const(char)*[] paths,
   return(weights);
 }
 
+// Create empty sampler chains: conversation, tool calls with the grammar, and tool calls without it
+void chains(ref LlamaModel model, llama_sampler_chain_params sp) {
+  model.sampler = check(llama_sampler_chain_init(sp), "Failed to initialize sampler");
+  model.json = check(llama_sampler_chain_init(sp), "Failed to initialize json sampler");
+  model.jsonFast = check(llama_sampler_chain_init(sp), "Failed to initialize fast json sampler");
+}
+
 // Create a session on shared weights: a fresh context and empty sampler chains, the weights stay owned by the caller
 LlamaModel session(LlamaModel weights,
                    llama_context_params cp = llama_context_default_params(),
                    llama_sampler_chain_params sp = llama_sampler_chain_default_params()) {
   LlamaModel result = weights;
   result.ctx = check(llama_init_from_model(result.model, cp), "Failed to create context");
-  result.sampler = check(llama_sampler_chain_init(sp), "Failed to initialize sampler");
-  result.json = check(llama_sampler_chain_init(sp), "Failed to initialize json sampler");
-  result.jsonFast = check(llama_sampler_chain_init(sp), "Failed to initialize fast json sampler");
+  result.chains(sp);
   return(result);
 }
 
@@ -158,9 +168,7 @@ void agentSamplers(ref LlamaModel model, string grammar) {
 // A view of a session for another agent: the context and weights are shared, the sampler chains are its own
 LlamaModel view(LlamaModel session, string grammar, llama_sampler_chain_params sp = llama_sampler_chain_default_params()) {
   LlamaModel result = session;
-  result.sampler = check(llama_sampler_chain_init(sp), "Failed to initialize sampler");
-  result.json = check(llama_sampler_chain_init(sp), "Failed to initialize json sampler");
-  result.jsonFast = check(llama_sampler_chain_init(sp), "Failed to initialize fast json sampler");
+  result.chains(sp);
   result.agentSamplers(grammar);
   return(result);
 }

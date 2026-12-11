@@ -13,7 +13,6 @@ import std.file : exists, readText, write;
 import std.regex : regex, replaceAll, replaceFirst, matchFirst, Regex, RegexException;
 import std.string : split, splitLines;
 
-import utils : isSafePath;
 import tools : Tool, RegisterTools;
 
 mixin RegisterTools;
@@ -47,9 +46,8 @@ string applyOp(EditOp op, string line, ref Regex!char re) {
   's/pattern/replacement/g' - replace all matches per line,
   '/pattern/d' - delete lines matching pattern,
   '/pattern/i/text' - insert text before lines matching pattern,
-  '/pattern/a/text' - append text after lines matching pattern")
+  '/pattern/a/text' - append text after lines matching pattern", "w")
 string editFile(string path, string op) {
-  if (!isSafePath(path, "w")) return "Error: path outside allowed directory";
   if (!exists(path)) return "Error: file does not exist";
   try {
     auto eop = parseOp(op);
@@ -57,7 +55,6 @@ string editFile(string path, string op) {
     auto result = readText(path).splitLines().map!(l => applyOp(eop, l, re)).filter!(l => l !is null).array;
     path.write(result.join("\n"));
     return format("OK (%d lines)", result.length);
-  } catch (RegexException e) { return format("Error: invalid regex: %s", e.msg);
-  } catch (Exception e) { return format("Error: %s", e.msg); }
+  } catch (RegexException e) { return format("Error: invalid regex: %s", e.msg); }
 }
 

@@ -26,7 +26,7 @@ Verdict classify(ref Agent agent, string state, string question, const(string)[]
   q ~= state; q ~= "\n\n"; q ~= question; q ~= "\n";
   foreach(i, opt; options) { q ~= cast(char)('A' + i); q ~= ") "; q ~= opt; q ~= "\n"; }
   q ~= "\nReply with only the letter of the single best option.";
-  llama_chat_message[] msgs = [llama_chat_message(toStringz("user"), toStringz(q.data))];
+  llama_chat_message[] msgs = [chatMessage("user", q.data)];
 
   // Suppress thinking, pin the next token to the option letter, evaluate once
   string prompt = render(agent.chat, msgs, true) ~ "<think>\n\n</think>\n\nThe answer is ";

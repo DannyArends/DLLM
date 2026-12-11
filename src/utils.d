@@ -43,6 +43,12 @@ bool isSafePath(string path, string f) {
   return((buildNormalizedPath(path.absolutePath()) ~ dirSeparator).startsWith((f == "r") ? CRD ~ dirSeparator : CWD));
 }
 
+// Throws when a path lies outside the project root ("r") or the workspace ("w")
+void requirePath(string path, string f) { if (!isSafePath(path, f)) throw new Exception("path outside allowed directories"); }
+
+// A chat message with a role and its content
+llama_chat_message chatMessage(string role, string content) { return(llama_chat_message(toStringz(role), toStringz(content))); }
+
 void free(T)(T agent) { foreach(file; agent.tmp) { if(file.exists()){ file.remove(); } } }
 
 // No ouput, only warnings from llama layer
@@ -65,6 +71,8 @@ void check(string result, string expected, string label) {
     writefln("  PASS: %s", label);
   } else { writefln("  FAIL: %s — got '%s', expected '%s'", label, result, expected); assert(false); }
 }
+
+void check(bool result, bool expected, string label) { check(format("%s", result), format("%s", expected), label); }
 
 // nTokens across all chunks
 int nTokens(mtmd_input_chunks* chunks) {
@@ -89,20 +97,20 @@ T[] readRAG(T)(ref File f) {
 
 unittest {
   // Read permission: must be within CRD (project root)
-  check(isSafePath(CRD, "r") ? "true" : "false", "true", "isSafePath: CRD root allowed for read");
-  check(isSafePath(CRD ~ "/src", "r") ? "true" : "false", "true", "isSafePath: subdir allowed for read");
-  check(isSafePath(CRD ~ "/src/main.d", "r") ? "true" : "false", "true", "isSafePath: file allowed for read");
-  check(isSafePath("/etc/passwd", "r") ? "true" : "false", "false", "isSafePath: /etc/passwd blocked for read");
-  check(isSafePath("/tmp/evil", "r") ? "true" : "false", "false", "isSafePath: /tmp blocked for read");
+  check(isSafePath(CRD, "r"), true, "isSafePath: CRD root allowed for read");
+  check(isSafePath(CRD ~ "/src", "r"), true, "isSafePath: subdir allowed for read");
+  check(isSafePath(CRD ~ "/src/main.d", "r"), true, "isSafePath: file allowed for read");
+  check(isSafePath("/etc/passwd", "r"), false, "isSafePath: /etc/passwd blocked for read");
+  check(isSafePath("/tmp/evil", "r"), false, "isSafePath: /tmp blocked for read");
 
   // Write permission: must be within CWD (workspace only)
-  check(isSafePath(CWD ~ "file.txt", "w") ? "true" : "false", "true",  "isSafePath: workspace file allowed for write");
-  check(isSafePath(CRD ~ "/src", "w") ? "true" : "false", "false", "isSafePath: src blocked for write");
-  check(isSafePath("/etc/passwd", "w") ? "true" : "false", "false", "isSafePath: /etc/passwd blocked for write");
-  check(isSafePath(CRD ~ "-evil/file.txt", "r") ? "true" : "false", "false", "isSafePath: sibling sharing root prefix blocked for read");
+  check(isSafePath(CWD ~ "file.txt", "w"), true, "isSafePath: workspace file allowed for write");
+  check(isSafePath(CRD ~ "/src", "w"), false, "isSafePath: src blocked for write");
+  check(isSafePath("/etc/passwd", "w"), false, "isSafePath: /etc/passwd blocked for write");
+  check(isSafePath(CRD ~ "-evil/file.txt", "r"), false, "isSafePath: sibling sharing root prefix blocked for read");
 
   // Path traversal attempts
-  check(isSafePath(CWD ~ "../src", "w") ? "true" : "false", "false", "isSafePath: traversal blocked for write");
-  check(isSafePath(CWD ~ "../src", "r") ? "true" : "false", "true",  "isSafePath: traversal within CRD allowed for read");
+  check(isSafePath(CWD ~ "../src", "w"), false, "isSafePath: traversal blocked for write");
+  check(isSafePath(CWD ~ "../src", "r"), true, "isSafePath: traversal within CRD allowed for read");
 }
 

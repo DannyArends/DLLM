@@ -6,7 +6,6 @@ module counting;
 
 import std.algorithm : count;
 import std.conv : to;
-import std.format : format;
 import std.string : split, strip;
 
 import tools : Tool, RegisterTools;
@@ -14,25 +13,13 @@ import tools : Tool, RegisterTools;
 mixin RegisterTools;
 
 @Tool("Count the number of words in text.")
-string countWords(string text) {
-  try {
-    return to!string(text.strip().split().length);
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string countWords(string text) { return(to!string(text.strip().split().length)); }
 
 @Tool("Count how many times substring appears in text.")
-string nOccurrences(string text, string substring) {
-  try {
-    return to!string(text.count(substring));
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string nOccurrences(string text, string substring) { return(to!string(text.count(substring))); }
 
 @Tool("Returns the number of characters in a word.")
-string wordLength(string word) {
-  try {
-    return to!string(word.strip().length);
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string wordLength(string word) { return(to!string(word.strip().length)); }
 
 unittest {
   import utils : check;

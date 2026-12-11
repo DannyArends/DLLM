@@ -18,6 +18,7 @@ import model : fit;
 // UDA for marking tool functions
 struct Tool {
   string description;
+  string access = "r";            /// Access to a path argument of the tool: "r" project root, "w" workspace only
 }
 
 // Tool parameter definition
@@ -48,11 +49,13 @@ mixin template RegisterTools() {
   static this() {
     import tools : ALL_TOOLS, Tool, ToolDef, ToolParam;
     import std.conv : to;
+    import std.format : format;
     import std.traits : hasUDA, getUDAs, ParameterIdentifierTuple, Parameters;
     import std.json : JSONValue, JSONType;
     import std.array : join;
 
     import agent : Agent;
+    import utils : requirePath;
 
     // Get reference to current module an scan all functions for UDAs
     mixin("alias ThisModule = " ~ __MODULE__ ~ ";");
@@ -64,6 +67,7 @@ mixin template RegisterTools() {
           static if (hasUDA!(member, Tool)) {
             // Get the tool description, parameters, and executor
             enum description = getUDAs!(member, Tool)[0].description;
+            enum access = getUDAs!(member, Tool)[0].access;
             alias ParamNames = ParameterIdentifierTuple!member;
 
             enum takesAgent = ParamNames.length > 0 && is(Parameters!member[0] == Agent);
@@ -81,6 +85,9 @@ mixin template RegisterTools() {
               string[] argValues;
               static foreach(paramName; ToolNames) {
                 argValues ~= args[paramName].type == JSONType.string ? args[paramName].str : args[paramName].toString(); 
+              }
+              static foreach(i, paramName; ToolNames) {
+                static if (paramName == "path") requirePath(argValues[i], access);  // Every path argument is checked here
               }
               enum callStr = {
                   string[] argRefs = takesAgent ? ["agent"] : [];
@@ -133,7 +140,7 @@ string executeTool(ref Agent agent, string toolName, JSONValue args) {
       if (tool.name == toolName) return(tool.executor(agent, args));
     }
     return("Error: unknown tool '" ~ toolName ~ "'");
-  } catch (Exception e) { return(format("Error executing tool: %s", e.msg)); }
+  } catch (Exception e) { return(format("Error: %s", e.msg)); }
 }
 
 // Execute all tool calls and format responses

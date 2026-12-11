@@ -58,7 +58,7 @@ bool condense(ref Agent agent, float threshold = 0.60f, size_t keepTurns = 4) {
   auto head = agent.history.length > keepTurns ? agent.history[1 .. $ - keepTurns] : agent.history[1 .. $];
   string summary;
   synchronized(agent.swarm.summaryLock) summary = agent.summary.summarize(head);
-  agent.history = [sysMsg, llama_chat_message(toStringz("assistant"), toStringz(summary))] ~ tail;
+  agent.history = [sysMsg, chatMessage("assistant", summary)] ~ tail;
   agent.kvMsgs = 0;
   if (agent.id == 0) writefln("[condense] Done. ~%d chars.", summary.length);
   return true;
@@ -90,7 +90,7 @@ bool processNow(ref Agent agent, string text, bool add = true, bool parse = true
 // Add non-thinking part of the response to history
 string clean(ref Agent agent, llama_token[] tokens) {
   auto noThink = agent.detokenize(tokens).clean();
-  agent.history ~= llama_chat_message(toStringz("assistant"), toStringz(noThink));
+  agent.history ~= chatMessage("assistant", noThink);
   // Close the assistant message in the KV cache, 0 forces a full prefill
   agent.kvMsgs = agent.process("<|im_end|>\n", false) ? agent.history.length : 0;
   return(noThink);

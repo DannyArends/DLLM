@@ -12,7 +12,7 @@ import core.sync.mutex : Mutex;
 import core.thread : Thread;
 
 import agent : Agent, processNow;
-import model : detokenize, LlamaModel, tokenOf;
+import model : detokenize, LlamaModel, setRow, tokenOf;
 
 enum size_t MAX_TAG = "</tool_call>".length;  /// Longest tool call tag, the size of the tail kept to detect it
 
@@ -156,13 +156,7 @@ final class Swarm {
 
   // Decode the last token of every generating job in one batch, then sample the next token of each
   private void step() {
-    foreach (row, job; active) {
-      batch.token[row] = job.response[$ - 1];
-      batch.pos[row] = job.agent.kvPos + cast(int)job.response.length - 1;
-      batch.n_seq_id[row] = 1;
-      batch.seq_id[row][0] = job.agent.seq;
-      batch.logits[row] = 1;
-    }
+    foreach (row, job; active) { batch.setRow(row, job.response[$ - 1], job.agent.kvPos + cast(int)job.response.length - 1, job.agent.seq); }
     batch.n_tokens = cast(int)active.length;
     auto td = MonoTime.currTime;
     bool ok = llama_decode(model.ctx, batch) == 0;

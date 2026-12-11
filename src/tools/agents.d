@@ -26,8 +26,7 @@ string runChild(Swarm swarm, size_t id, string description) {
   Agent child = swarm.proto;
   child.model = swarm.proto.model.view(swarm.grammar);
   child.id = id; child.seq = seq; child.verbose = false;
-  child.history = [llama_chat_message(toStringz("system"), toStringz(swarm.system)),
-                   llama_chat_message(toStringz("user"), toStringz(description))];
+  child.history = [chatMessage("system", swarm.system), chatMessage("user", description)];
   scope(exit) {
     child.clear();  // The sequence must be empty before another agent takes it
     child.model.freeSamplers();

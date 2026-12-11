@@ -90,7 +90,7 @@ int main(string[] args) {
   scope(exit) agent.rag.save("data/RAG.bin");
 
   // Add the system prompt with tools
-  agent.history ~= llama_chat_message(toStringz("system"), toStringz(systemPrompt(toolsToJSON())));
+  agent.history ~= chatMessage("system", systemPrompt(toolsToJSON()));
   agent.process(agent.prompt(false));
   agent.kvMsgs = agent.history.length;
 
@@ -103,7 +103,7 @@ int main(string[] args) {
       user = readln().strip();
       if (user == "" || user == "exit" || user == "quit") break;
     }
-    agent.history ~= llama_chat_message(toStringz("user"), toStringz(user));
+    agent.history ~= chatMessage("user", user);
     agent.condense();
     agent.turn();
   } while(agent.running);

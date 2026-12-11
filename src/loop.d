@@ -24,7 +24,7 @@ string turn(ref Agent agent) {
     auto results = agent.execute(calls);
     if (agent.id == 0) writefln("tools: %d ms", (MonoTime.currTime - te).total!"msecs");
     if (results.length == 0) break;
-    agent.history ~= llama_chat_message(toStringz("tool"), toStringz(results));
+    agent.history ~= chatMessage("tool", results);
     agent.condense();
   } while(true);
   return(answer);

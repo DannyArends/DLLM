@@ -62,6 +62,12 @@ size_t[2] ingest(RAG rag, string txt, string origin = "unknown", bool verbose = 
   }
 }
 
+// Ingest text into the RAG, returns what the model gets to see: how much was ingested and as how many chunks
+string ingestReport(RAG rag, string kind, string origin, string text) {
+  auto n = rag.ingest(text, origin);
+  return(format("%s '%s' (%d characters, %d tokens), ingested as %d chunks into RAG", kind, origin, text.length, n[0], n[1]));
+}
+
 // Query the RAG
 string[] query(RAG rag, string query, int topK = 3, bool verbose = false) {
   synchronized(rag) {

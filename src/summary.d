@@ -8,7 +8,7 @@ import includes;
 import utils;
 
 import agent : Agent, render;
-import model : clean, decode, LlamaModel, tokenize, detokenize;
+import model : clean, decode, LlamaModel, setRow, tokenize, detokenize;
 
 struct Summary {
   LlamaModel model;               /// Model pointer
@@ -31,8 +31,8 @@ string summarize(ref Summary summary, llama_chat_message[] history) {
   }
 
   llama_chat_message[] msgHistory = [
-    llama_chat_message(toStringz("system"), toStringz(readText("templates/SUMMARY.md"))),
-    llama_chat_message(toStringz("user"), toStringz(msgs.data))
+    chatMessage("system", readText("templates/SUMMARY.md")),
+    chatMessage("user", msgs.data)
   ];
 
   string prompt = render(summary.chat, msgHistory, true);  // Apply the summary model's own chat template
@@ -60,13 +60,7 @@ bool process(ref Summary summary, ref llama_pos pos, string text, bool add = tru
     int chunk = cast(int)tokens.length - offset;
     if (chunk > n_batch) chunk = n_batch;
 
-    for (int i = 0; i < chunk; i++) {
-      batch.token[i] = tokens[offset + i];
-      batch.pos[i] = pos + offset + i;
-      batch.n_seq_id[i] = 1;
-      batch.seq_id[i][0] = 0;
-      batch.logits[i] = (offset + i == cast(int)tokens.length - 1) ? 1 : 0;
-    }
+    for (int i = 0; i < chunk; i++) { batch.setRow(i, tokens[offset + i], pos + offset + i, 0, offset + i == cast(int)tokens.length - 1); }
     batch.n_tokens = chunk;
     if (llama_decode(summary.ctx, batch) != 0) return false;
     offset += chunk;

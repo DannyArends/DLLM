@@ -6,78 +6,34 @@ module time;
 
 import std.conv : to;
 import std.datetime;
-import std.format : format;
 
 import tools : Tool, RegisterTools;
 
 mixin RegisterTools;
 
 @Tool("The current date and time in ISO 8601 format (YYYY-MM-DD HH:MM:SS)")
-string currentTime() {
-  try {
-    return Clock.currTime().toISOExtString();
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string currentTime() { return(Clock.currTime().toISOExtString()); }
 
 @Tool("The current Unix timestamp")
-string currentTimestamp() {
-  try {
-    return to!string(Clock.currTime().toUnixTime());
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string currentTimestamp() { return(to!string(Clock.currTime().toUnixTime())); }
 
 @Tool("The current date in YYYY-MM-DD format")
-string currentDate() {
-  try {
-    return Clock.currTime().toISOExtString()[0..10];
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string currentDate() { return(currentTime()[0..10]); }
 
 @Tool("The day of the week for a date (YYYY-MM-DD) (mon, tue, wed, etc.)")
-string dayOfWeek(string date) {
-  try {
-    auto dt = Date.fromISOExtString(date);
-    return to!string(dt.dayOfWeek);
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string dayOfWeek(string date) { return(to!string(Date.fromISOExtString(date).dayOfWeek)); }
 
 @Tool("Add or subtract days from any date (YYYY-MM-DD). A positive number adds, A negative subtracts. Returns the date in YYYY-MM-DD format.")
-string addDays(string date, string days) {
-  try {
-    int numDays = to!int(days);
-    auto dt = Date.fromISOExtString(date);
-    auto newDate = dt + dur!"days"(numDays);
-    return newDate.toISOExtString()[0..10];
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string addDays(string date, string days) { return((Date.fromISOExtString(date) + dur!"days"(to!int(days))).toISOExtString()[0..10]); }
 
 @Tool("Calculate the number of days between two dates (format: YYYY-MM-DD). Positive if date2 is after date1, negative otherwise.")
-string daysBetween(string date1, string date2) {
-  try {
-    auto d1 = Date.fromISOExtString(date1);
-    auto d2 = Date.fromISOExtString(date2);
-    auto diff = d2 - d1;
-    return to!string(diff.total!"days");
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string daysBetween(string date1, string date2) { return(to!string((Date.fromISOExtString(date2) - Date.fromISOExtString(date1)).total!"days")); }
 
 @Tool("Check if a date (YYYY-MM-DD) is in the 'Past' or 'Future'.")
-string isDatePast(string date) {
-  try {
-    auto checkDate = Date.fromISOExtString(date);
-    auto today = cast(Date)Clock.currTime();
-    return checkDate < today ? "Past" : "Future";
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string isDatePast(string date) { return(Date.fromISOExtString(date) < cast(Date)Clock.currTime() ? "Past" : "Future"); }
 
 @Tool("Format a Unix timestamp to human-readable date and time")
-string formatTimestamp(string timestamp) {
-  try {
-    long ts = to!long(timestamp);
-    auto dt = SysTime.fromUnixTime(ts);
-    return dt.toISOExtString();
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
-}
+string formatTimestamp(string timestamp) { return(SysTime.fromUnixTime(to!long(timestamp)).toISOExtString()); }
 
 unittest {
   import utils : check;
