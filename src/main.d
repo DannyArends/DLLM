@@ -44,9 +44,12 @@ int main(string[] args) {
   llama_sampler_chain_add(model.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
   // JSON sampler
+  model.grammar = llama_sampler_init_grammar(model.vocab, buildJsonGrammar().toStringz(), "root");
   llama_sampler_chain_add(model.json, llama_sampler_init_temp(0.3f));
-  llama_sampler_chain_add(model.json, llama_sampler_init_grammar(model.vocab, buildJsonGrammar().toStringz(), "root"));
+  llama_sampler_chain_add(model.json, model.grammar);
   llama_sampler_chain_add(model.json, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+  llama_sampler_chain_add(model.jsonFast, llama_sampler_init_temp(0.3f));
+  llama_sampler_chain_add(model.jsonFast, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
   // Agent structure and RAG
   agent = Agent(model: model, chat : llama_model_chat_template(model, null),
@@ -102,7 +105,9 @@ int main(string[] args) {
       if(!agent.process(agent.prompt(), false)) { writeln("[ERROR] prompt evaluation failed"); break; }
       auto tokens = agent.generate();
       auto response = agent.clean(tokens);
+      auto te = MonoTime.currTime;
       auto results = agent.execute(response.parse());
+      writefln("tools: %d ms", (MonoTime.currTime - te).total!"msecs");
       if (results.length == 0) break;
       agent.history ~= llama_chat_message(toStringz("tool"), toStringz(results));
     } while(true);

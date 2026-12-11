@@ -27,7 +27,7 @@ mixin RegisterTools;
 
 string ingestFmt = "Web '%s' (%d characters, %d tokens), ingested as %d chunks into RAG";
 
-@Tool("Fetch the contents of an URL.")
+@Tool("Read the text of a web page into memory (RAG), no file is created. To get data for a script, use downloadFile instead.")
 string webFetch(string url) {
   try {
     //writefln("=== Fetching: %s", url);

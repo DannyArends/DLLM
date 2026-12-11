@@ -12,7 +12,9 @@ struct LlamaModel {
   llama_context* ctx = null;      /// Context pointer
   llama_vocab* vocab = null;      /// Vocabulary pointer
   llama_sampler* sampler = null;  /// Sampler pointer
-  llama_sampler* json = null;  /// Sampler pointer
+  llama_sampler* json = null;     /// Grammar constrained sampler chain
+  llama_sampler* jsonFast = null; /// The json chain without the grammar, its token is validated against the grammar
+  llama_sampler* grammar = null;  /// Grammar sampler, owned by the json chain
   mtmd_context* vision = null;    /// Vision context pointer
   alias model this;
 }
@@ -21,7 +23,8 @@ struct LlamaModel {
 void free(ref LlamaModel model) {
   if (model.vision) { mtmd_free(model.vision); model.vision = null; }
   if (model.sampler) { llama_sampler_free(model.sampler);  model.sampler = null; }
-  if (model.json) { llama_sampler_free(model.json);  model.json = null; }
+  if (model.json) { llama_sampler_free(model.json);  model.json = null; model.grammar = null; }
+  if (model.jsonFast) { llama_sampler_free(model.jsonFast);  model.jsonFast = null; }
   if (model.ctx) { llama_free(model.ctx); model.ctx = null; }
   if (model.model) { llama_model_free(model.model); model.model = null; }
 }
@@ -104,6 +107,7 @@ LlamaModel load(const(char)*[] paths,
   model.vocab = check(llama_model_get_vocab(model), "Failed to get vocabulary");
   model.sampler = check(llama_sampler_chain_init(sp), "Failed to initialize sampler");
   model.json = check(llama_sampler_chain_init(sp), "Failed to initialize json sampler");
+  model.jsonFast = check(llama_sampler_chain_init(sp), "Failed to initialize fast json sampler");
   if (paths.length > 1) {
     model.vision = check(mtmd_init_from_file(paths[1], model, mcp), "Failed to load vision model");
   }

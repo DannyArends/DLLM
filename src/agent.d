@@ -73,7 +73,8 @@ bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
 
   // Evaluate into KV cache, only when tokenization succeeded
   auto r = (t != 0) ? t : mtmd_helper_eval_chunks(agent.vision, agent.ctx, chunks, agent.kvPos, 0, llama_n_batch(agent.ctx), true, &agent.kvPos);
-  if(agent.verbose){ writefln("prefill: %d tok, %d ms", chunks.nTokens, (MonoTime.currTime - t0).total!"msecs"); }
+  // if(agent.verbose)
+  writefln("prefill: %d tok, %d ms", chunks.nTokens, (MonoTime.currTime - t0).total!"msecs");
 
   foreach(ref msg; agent.history) { msg.content = toStringz(fromStringz(msg.content).replace("<__media__>", "[media]")); }
   foreach(bmp; agent.bitmaps) mtmd_bitmap_free(bmp);
@@ -110,12 +111,22 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
   enum size_t MAX_TAG = "</tool_call>".length;
   bool inToolCall = false;
   size_t i = 0;
+  long usSample = 0, usDecode = 0;
   auto t0 = MonoTime.currTime;
 
   for(i = 0; i < (llama_n_ctx(agent.ctx) - agent.kvPos); i++) {
     // Figure out the sampler, and sample a token
-    auto sampler = (agent.json && inToolCall)? agent.json : agent.sampler;
-    auto token = llama_sampler_sample(sampler, agent.ctx, -1);
+    llama_token token;
+    auto ts = MonoTime.currTime;
+    if (agent.json && inToolCall) {  // Sample without the grammar, apply it to the full vocabulary only when it rejects the token
+      token = llama_sampler_sample(agent.jsonFast, agent.ctx, -1);
+      auto single = llama_token_data(token, 1.0f, 0.0f);
+      auto candidates = llama_token_data_array(&single, 1, -1, false);
+      llama_sampler_apply(agent.grammar, &candidates);
+      if (candidates.data[0].logit == -float.infinity) { token = llama_sampler_sample(agent.json, agent.ctx, -1); }
+      else { llama_sampler_accept(agent.json, token); }
+    } else { token = llama_sampler_sample(agent.sampler, agent.ctx, -1); }
+    usSample += (MonoTime.currTime - ts).total!"usecs";
 
     // Break on EOG, continue on null & start tokens
     if(llama_vocab_is_eog(agent.vocab, token)){ break; }
@@ -131,12 +142,16 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
     if(tBuf.length > MAX_TAG) tBuf = tBuf[$ - MAX_TAG .. $];
     if(!inToolCall && tBuf.endsWith("<tool_call>")) { inToolCall = true;  tBuf = ""; }
     if(inToolCall && tBuf.endsWith("</tool_call>")) { inToolCall = false; tBuf = ""; llama_sampler_reset(agent.json); }
-    if(!agent.decode(batch, token, agent.kvPos + cast(int)response.length - 1)) break;
+    auto td = MonoTime.currTime;
+    auto ok = agent.decode(batch, token, agent.kvPos + cast(int)response.length - 1);
+    llama_synchronize(agent.ctx);
+    usDecode += (MonoTime.currTime - td).total!"usecs";
+    if(!ok) break;
   }
-  if(verbose) {
-    if (time) { writef("\n===[%.1f tok/s]", i * 1000.0 / (MonoTime.currTime - t0).total!"msecs"); }
+  //if(verbose) {
+    if (time) { writef("\n===[%.1f tok/s, %d tok, sample %d ms, decode %d ms]", i * 1000.0 / (MonoTime.currTime - t0).total!"msecs", i, usSample / 1000, usDecode / 1000); }
     write("\n"); stdout.fflush();
-  }
+  //}
   agent.kvPos += response.length;
   return(response);
 }
