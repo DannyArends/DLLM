@@ -64,12 +64,14 @@ bool condense(ref Agent agent, float threshold = 0.60f, size_t keepTurns = 4) {
   return true;
 }
 
+enum string debugFmt = "[DEBUG] %d bmps, text contains %d markers";
+
 // Process text (with optional images) and eval into KV cache, updating kvPos
 bool processNow(ref Agent agent, string text, bool add = true, bool parse = true) {
   mtmd_input_chunks* chunks = mtmd_input_chunks_init();
   scope(exit) mtmd_input_chunks_free(chunks);
 
-  if(agent.verbose) writefln("[DEBUG] %d bmps, text contains %d markers", agent.bitmaps.length, text.count("<__media__>"));
+  if(agent.verbose) writefln(debugFmt, agent.bitmaps.length, text.count("<__media__>"));
 
   // Tokenize text & Images
   mtmd_input_text input = { text: text.toStringz(), text_len: text.length, add_special: add, parse_special: parse };
@@ -110,6 +112,8 @@ void clear(ref Agent agent) {
   agent.swarm.submit(job);
 }
 
+enum string timingFmt = "\n===[%.1f tok/s, %d tok, sample %d ms, decode %d ms]";
+
 // Evaluate text into the sequence of the agent, then generate a reponse. Returns false when evaluating the text failed
 bool generate(ref Agent agent, out llama_token[] tokens, string text = "", bool verbose = true, bool time = true) {
   auto job = new Job(&agent);
@@ -117,7 +121,7 @@ bool generate(ref Agent agent, out llama_token[] tokens, string text = "", bool 
   agent.swarm.submit(job);
   tokens = job.response;
   if(time)
-    writef("\n===[%.1f tok/s, %d tok, sample %d ms, decode %d ms]", tokens.length * 1e6 / job.usTotal, tokens.length, job.usSample / 1000, job.usDecode / 1000);
+    writef(timingFmt, tokens.length * 1e6 / job.usTotal, tokens.length, job.usSample / 1000, job.usDecode / 1000);
   write("\n"); stdout.fflush();
   return(job.ok);
 }

@@ -103,6 +103,8 @@ final class Swarm : Thread {
     return(++started);
   }
 
+  enum string statsFmt = "[swarm] %d jobs per decode: %d steps, %.1f ms per step, %.1f tok/s";
+
   // End the scheduler thread, and free its batch
   void shutdown() {
     mutex.lock();
@@ -110,8 +112,9 @@ final class Swarm : Thread {
     cond.notifyAll();
     mutex.unlock();
     if(isRunning) join();
-    foreach(jobs, steps; stepsAt) { 
-      if(steps > 0) writefln("[swarm] %d jobs per decode: %d steps, %.1f ms per step, %.1f tok/s", jobs, steps, usAt[jobs] / 1000.0 / steps, jobs * steps * 1e6 / usAt[jobs]); }
+    foreach(jobs, steps; stepsAt) {
+      if(steps > 0) writefln(statsFmt, jobs, steps, usAt[jobs] / 1000.0 / steps, jobs * steps * 1e6 / usAt[jobs]);
+    }
     llama_batch_free(batch);
   }
 
@@ -155,7 +158,9 @@ final class Swarm : Thread {
 
   // Decode the last token of every generating job in one batch, then sample the next token of each
   private void step() {
-    foreach(row, job; active) { batch.setRow(row, job.response[$ - 1], job.agent.kvPos + cast(int)job.response.length - 1, job.agent.seq); }
+    foreach(row, job; active) {
+      batch.setRow(row, job.response[$ - 1], job.agent.kvPos + cast(int)job.response.length - 1, job.agent.seq);
+    }
     batch.n_tokens = cast(int)active.length;
     auto td = MonoTime.currTime;
     bool ok = llama_decode(model.ctx, batch) == 0;

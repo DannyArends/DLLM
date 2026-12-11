@@ -22,7 +22,9 @@ import tools : toolsToJSON, buildJsonGrammar;
 enum size_t MAX_AGENTS = 4;  /// Agents running at the same time: the master and its sub-agents
 
 /** The system prompt of an agent, with the tools it can use as JSON */
-string systemPrompt(string tools) { return(format(readText("templates/AGENT.md"), currentDate(), tools, memento.readText())); }
+string systemPrompt(string tools) {
+  return(format(readText("templates/AGENT.md"), currentDate(), tools, memento.readText()));
+}
 
 int main(string[] args) {
   // Initialize Llama and set UTF-8 console output

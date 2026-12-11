@@ -25,7 +25,10 @@ import utils : CWD;
 
 mixin RegisterTools;
 
-enum string searchErrFmt = "Error: web search failed, HTTP %d (429 rate limit, 401/403 bad key or blocked IP). Do not retry, tell the user.";
+enum string searchErrFmt = "Error: web search failed, HTTP %d (429 rate limit, 401/403 bad key or blocked IP). "
+                           ~ "Do not retry, tell the user.";
+enum string searchFailFmt = "Error: web search failed (%s). "
+                            ~ "Do not retry, use webFetch or downloadFile with a known URL.";
 
 // Perform the request and return the body of the response
 string receive(ref HTTP http) {
@@ -67,12 +70,13 @@ string webSearch(string query, string max_results) {
     http.setPostData(JSONValue(["query": JSONValue(query), "max_results": JSONValue(to!int(max_results))]).toString(), "application/json");
     auto body = http.receive();
     if (http.statusLine.code != 200) {
-      writefln("[webSearch] HTTP %d: %s", http.statusLine.code, body);  // For the human, the model only gets the fixed message
+      // For the human, the model only gets the fixed message
+      writefln("[webSearch] HTTP %d: %s", http.statusLine.code, body);
       return(format(searchErrFmt, http.statusLine.code));
     }
     auto results = parseJSON(body)["results"].array.map!(item => JSONValue(["title": item["title"], "url": item["url"]])).array;
     return(results.length > 0 ? JSONValue(results).toString() : "No results found");
-  } catch (Exception e) { return(format("Error: web search failed (%s). Do not retry, use webFetch or downloadFile with a known URL.", e.msg)); }
+  } catch (Exception e) { return(format(searchFailFmt, e.msg)); }
 }
 
 @Tool("Download an image from a URL to a local temporary file, returns the local file path")
