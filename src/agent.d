@@ -7,10 +7,11 @@ module agent;
 import includes;
 import utils;
 
-import model : clean, detokenize, LlamaModel, tokenize;
+import chat : IM_END;
+import engine : Engine, Job;
+import model : clean, detokenize, LlamaModel, render, tokenize;
 import rag : RAG;
 import summary : Summary, summarize;
-import swarm : Job, Swarm;
 
 enum size_t GEN_BUDGET = 2048;  /// Tokens reserved for the model's next response, also told to the model
 
@@ -18,26 +19,20 @@ struct Agent {
   LlamaModel model;               /// LlamaModel used for the Agent
   const(char)* chat;              /// Chat template
   llama_chat_message[] history;   /// Message history
-  mtmd_bitmap*[] bitmaps;         /// Bitmaps loaded for the current process()
+  mtmd_bitmap*[] bitmaps;         /// Bitmaps loaded for the next job
   string[] tmp;                   /// List of tmp files to be cleaned on exit
   llama_pos kvPos = 0;            /// Current Key-Value cache position (in tokens)
   size_t kvMsgs = 0;              /// Number of history messages the KV cache currently represents
-  llama_seq_id seq = 0;           /// Sequence id of the agent in the shared context
-  size_t id = 0;                  /// Agent number, 0 is the master that talks to the user
+  llama_seq_id seq = 0;           /// Sequence of the agent in the shared context, 0 is the master that talks to the user
   RAG rag;                        /// Retrieval-Augmented Generation model
   Summary summary;                /// Summary model
-  Swarm swarm;                    /// Scheduler thread that owns the llama context
+  Engine engine;                  /// Engine that owns the llama context
+  string subPrompt;               /// System prompt of the sub-agents
   bool running = true;            /// Is the agent running (false = OneShot)
   bool verbose = false;           /// verbose output
   alias model this;
-}
 
-// Render chat messages to a prompt string via the model's chat template
-string render(const(char)* chat, llama_chat_message[] msgs, bool addAssistant) {
-  int n = llama_chat_apply_template(chat, msgs.ptr, msgs.length, addAssistant, null, 0);
-  char[] buf = new char[n];
-  llama_chat_apply_template(chat, msgs.ptr, msgs.length, addAssistant, buf.ptr, n);
-  return(buf.idup);
+  bool master() const { return(seq == 0); }
 }
 
 // Generate a full prompt addition
@@ -52,41 +47,37 @@ string prompt(ref Agent agent, bool addAssistant = true, size_t from = 0) {
 bool condense(ref Agent agent, float threshold = 0.60f, size_t keepTurns = 4) {
   if(agent.kvPos < cast(size_t)(llama_n_ctx_seq(agent.ctx) * threshold)) return false;
 
-  if(agent.id == 0) writeln("[condense] KV pressure, summarizing history...");
+  if(agent.master) writeln("[condense] KV pressure, summarizing history...");
   auto sysMsg = agent.history[0];
   auto tail = agent.history.length > keepTurns ? agent.history[$ - keepTurns .. $] : [];
   auto head = agent.history.length > keepTurns ? agent.history[1 .. $ - keepTurns] : agent.history[1 .. $];
-  string summary;
-  synchronized(agent.swarm.summaryLock) summary = agent.summary.summarize(head);
+  string summary = agent.summary.summarize(head);
   agent.history = [sysMsg, chatMessage("assistant", summary)] ~ tail;
   agent.kvMsgs = 0;
-  if(agent.id == 0) writefln("[condense] Done. ~%d chars.", summary.length);
+  if(agent.master) writefln("[condense] Done. ~%d chars.", summary.length);
   return true;
 }
 
 enum string debugFmt = "[DEBUG] %d bmps, text contains %d markers";
+enum string prefillFmt = "prefill: %d tok, %d ms";
 
-// Process text (with optional images) and eval into KV cache, updating kvPos
-bool processNow(ref Agent agent, string text, bool add = true, bool parse = true) {
-  mtmd_input_chunks* chunks = mtmd_input_chunks_init();
-  scope(exit) mtmd_input_chunks_free(chunks);
-
-  if(agent.verbose) writefln(debugFmt, agent.bitmaps.length, text.count("<__media__>"));
-
-  // Tokenize text & Images
-  mtmd_input_text input = { text: text.toStringz(), text_len: text.length, add_special: add, parse_special: parse };
-  auto t0 = MonoTime.currTime;
-  auto t = mtmd_tokenize(agent.vision, chunks, &input, agent.bitmaps.ptr, agent.bitmaps.length);
-
-  // Evaluate into KV cache, only when tokenization succeeded
-  auto r = (t != 0) ? t : mtmd_helper_eval_chunks(agent.vision, agent.ctx, chunks, agent.kvPos, agent.seq, llama_n_batch(agent.ctx), true, &agent.kvPos);
-
-  if(agent.id == 0) writefln("prefill: %d tok, %d ms", chunks.nTokens, (MonoTime.currTime - t0).total!"msecs");
-
-  foreach(ref msg; agent.history) { msg.content = toStringz(fromStringz(msg.content).replace("<__media__>", "[media]")); }
-  foreach(bmp; agent.bitmaps) mtmd_bitmap_free(bmp);
+// Run a job on the engine for the sequence of the agent, the position and the media markers in the history follow the job
+Job run(ref Agent agent, Job job) {
+  job.seq = agent.seq; job.pos = agent.kvPos; job.bitmaps = agent.bitmaps;
+  if(agent.verbose) writefln(debugFmt, job.bitmaps.length, job.text.count("<__media__>"));
   agent.bitmaps = [];
-  return(r == 0);
+  agent.engine.submit(job);
+  agent.kvPos = job.pos;
+  if(job.bitmaps.length > 0) foreach(ref msg; agent.history) { msg.content = toStringz(fromStringz(msg.content).replace("<__media__>", "[media]")); }
+  if(agent.master && job.text.length > 0) writefln(prefillFmt, job.nTokens, job.usEval / 1000);
+  return(job);
+}
+
+// Process text (with optional images) into the sequence of the agent
+bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
+  auto job = new Job(agent.model);
+  job.text = text; job.add = add; job.parse = parse;
+  return(agent.run(job).ok);
 }
 
 // Add non-thinking part of the response to history
@@ -94,34 +85,35 @@ string clean(ref Agent agent, llama_token[] tokens) {
   auto noThink = agent.detokenize(tokens).clean();
   agent.history ~= chatMessage("assistant", noThink);
   // Close the assistant message in the KV cache, 0 forces a full prefill
-  agent.kvMsgs = agent.process("<|im_end|>\n", false) ? agent.history.length : 0;
+  agent.kvMsgs = agent.process(IM_END ~ "\n", false) ? agent.history.length : 0;
   return(noThink);
-}
-
-// Process text (with optional images) into the sequence of the agent, on the scheduler thread
-bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
-  auto job = new Job(&agent);
-  job.text = text; job.add = add; job.parse = parse;
-  return(agent.swarm.submit(job).ok);
 }
 
 // Clear the KV-cache of the agent
 void clear(ref Agent agent) {
-  auto job = new Job(&agent);
+  auto job = new Job(agent.model);
   job.clear = true;
-  agent.swarm.submit(job);
+  agent.run(job);
+  agent.kvMsgs = 0;
 }
 
 enum string timingFmt = "\n===[%.1f tok/s, %d tok, sample %d ms, decode %d ms]";
 
 // Evaluate text into the sequence of the agent, then generate a reponse. Returns false when evaluating the text failed
 bool generate(ref Agent agent, out llama_token[] tokens, string text = "", bool verbose = true, bool time = true) {
-  auto job = new Job(&agent);
+  auto job = new Job(agent.model);
   job.text = text; job.add = false; job.generate = true; job.stream = verbose;
-  agent.swarm.submit(job);
+  agent.run(job);
   tokens = job.response;
   if(time)
     writef(timingFmt, tokens.length * 1e6 / job.usTotal, tokens.length, job.usSample / 1000, job.usDecode / 1000);
-  write("\n"); stdout.fflush();
+  if(verbose) { write("\n"); stdout.fflush(); }
   return(job.ok);
+}
+
+// The logits of candidate tokens at the end of a text
+float[] score(ref Agent agent, string text, llama_token[] candidates) {
+  auto job = new Job(agent.model);
+  job.text = text; job.candidates = candidates;
+  return(agent.run(job).scores);
 }

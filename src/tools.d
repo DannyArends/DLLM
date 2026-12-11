@@ -12,6 +12,7 @@ import std.regex : regex, matchAll;
 import std.stdio : writefln;
 
 import includes;
+import chat : TOOL_CLOSE, TOOL_OPEN;
 import agent : Agent, GEN_BUDGET;
 import model : fit;
 
@@ -107,7 +108,7 @@ mixin template RegisterTools() {
 // Parse tool call from model output
 ToolCall[] parse(string response) {
   ToolCall[] calls;
-  auto pattern = regex(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", "gs");
+  auto pattern = regex(format(r"%s\s*(\{.*?\})\s*%s", TOOL_OPEN, TOOL_CLOSE), "gs");
   foreach(match; matchAll(response, pattern)) {
     try {
       JSONValue json = parseJSON(match[1].map!(c => c < 0x20 ? ' ' : c).array);
@@ -122,7 +123,7 @@ ToolCall[] parse(string response) {
 string buildJsonGrammar() {
   auto names = ALL_TOOLS.map!(t => "\"\\\"" ~ t.name ~ "\\\"\"").join(" | ");
   return(`
-root ::= "{" ws "\"name\"" ws ":" ws toolname ws "," ws "\"arguments\"" ws ":" ws object ws "}</tool_call>"
+root ::= "{" ws "\"name\"" ws ":" ws toolname ws "," ws "\"arguments\"" ws ":" ws object ws "}` ~ TOOL_CLOSE ~ `"
 toolname ::= ` ~ names ~ `
 object ::= "{" ws (string ws ":" ws value (ws "," ws string ws ":" ws value)*)? ws "}"
 array ::= "[" ws (value (ws "," ws value)*)? ws "]"

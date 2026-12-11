@@ -16,15 +16,15 @@ string turn(ref Agent agent) {
   do {
     if(agent.kvMsgs == 0) agent.clear();  // Nothing reusable in the KV cache, start from scratch
     llama_token[] tokens;
-    if(!agent.generate(tokens, agent.prompt(true, agent.kvMsgs), agent.id == 0, agent.id == 0)) {
-      writefln("[ERROR] agent %d: prompt evaluation failed", agent.id); break;
+    if(!agent.generate(tokens, agent.prompt(true, agent.kvMsgs), agent.master, agent.master)) {
+      writefln("[ERROR] agent %d: prompt evaluation failed", agent.seq); break;
     }
     answer = agent.clean(tokens);
     auto calls = answer.parse();
-    if(agent.id != 0) foreach (call; calls) writefln("[a%d] %s", agent.id, call.name);
+    if(!agent.master) foreach (call; calls) writefln("[a%d] %s", agent.seq, call.name);
     auto te = MonoTime.currTime;
     auto results = agent.execute(calls);
-    if(agent.id == 0) writefln("tools: %d ms", (MonoTime.currTime - te).total!"msecs");
+    if(agent.master) writefln("tools: %d ms", (MonoTime.currTime - te).total!"msecs");
     if(results.length == 0) break;
     agent.history ~= chatMessage("tool", results);
     agent.condense();

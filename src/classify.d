@@ -7,8 +7,11 @@ module classify;
 import includes;
 import utils;
 
-import agent : Agent, clear, process, render;
-import model : tokenize;
+import chat : THINK_END;
+
+import agent : Agent, clear, score;
+import engine : Engine;
+import model : render, tokenize;
 
 /** Typed single-choice result: chosen option, its probability, and the full distribution */
 struct Verdict {
@@ -29,24 +32,19 @@ Verdict classify(ref Agent agent, string state, string question, const(string)[]
   llama_chat_message[] msgs = [chatMessage("user", q.data)];
 
   // Suppress thinking, pin the next token to the option letter, evaluate once
-  string prompt = render(agent.chat, msgs, true) ~ "<think>\n\n</think>\n\nThe answer is ";
+  string prompt = render(agent.chat, msgs, true) ~ "<think>\n\n" ~ THINK_END ~ "\nThe answer is ";
   agent.clear();
-  agent.process(prompt);
-  const(float)* logits = llama_get_logits_ith(agent.ctx, -1);
+  llama_token[] letters;
+  foreach(i; 0 .. options.length) letters ~= agent.tokenize([cast(char)('A' + i)].idup, false, false)[0];
 
   // Softmax over the per-option letter tokens at the last position
-  int nVocab = llama_vocab_n_tokens(agent.vocab);
-  float[] probs; probs.length = options.length;
+  float[] probs = agent.score(prompt, letters);
   float mx = -float.max;
-  foreach(i; 0 .. options.length) {
-    llama_token t = agent.tokenize([cast(char)('A' + i)].idup, false, false)[0];
-    probs[i] = (t >= 0 && t < nVocab) ? logits[t] : -float.max;
-    if (probs[i] > mx) mx = probs[i];
-  }
+  foreach(p; probs) { if(p > mx) mx = p; }
   float z = 0f;
   foreach(ref p; probs) { p = exp(p - mx); z += p; }
   Verdict v = { probs: probs };
-  foreach(i, ref p; probs) { p /= z; if (p > v.confidence) { v.confidence = p; v.index = i; } }
+  foreach(i, ref p; probs) { p /= z; if(p > v.confidence) { v.confidence = p; v.index = i; } }
   return(v);
 }
 
@@ -63,7 +61,11 @@ unittest {
   auto m = load([modelP, projP], mGpu(), context(4096, 1024, GGML_TYPE_Q8_0, true));
   scope(exit) m.free();
 
-  auto a = Agent(model: m, chat: llama_model_chat_template(m, null));
+  auto e = new Engine(m);
+  scope(exit) e.shutdown();
+  e.start();
+
+  auto a = Agent(model: m, chat: llama_model_chat_template(m, null), engine: e);
   scope(exit) utils.free(a);
 
   auto v = a.classify("The kitten is asleep in a sunbeam.", "What is this text about?", ["finance", "animals", "weather"]);

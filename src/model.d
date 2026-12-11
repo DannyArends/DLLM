@@ -9,6 +9,8 @@ import std.encoding : sanitize;
 import includes;
 import utils;
 
+import chat : IM_START, THINK_END;
+
 struct LlamaModel {
   llama_model* model = null;      /// Model pointer
   llama_context* ctx = null;      /// Context pointer
@@ -68,6 +70,14 @@ llama_context_params embedding(uint32_t n_batch = 512) {
 // Does the model think ?
 bool isThinking(LlamaModel model) { return(model.tokenize("<think>", false)[0] != LLAMA_TOKEN_NULL); }
 
+// Render chat messages to a prompt string via a chat template
+string render(const(char)* chat, llama_chat_message[] msgs, bool addAssistant) {
+  int n = llama_chat_apply_template(chat, msgs.ptr, msgs.length, addAssistant, null, 0);
+  char[] buf = new char[n];
+  llama_chat_apply_template(chat, msgs.ptr, msgs.length, addAssistant, buf.ptr, n);
+  return(buf.idup);
+}
+
 // Tokenize a string prompt into tokens
 llama_token[] tokenize(LlamaModel model, string txt, bool add = true, bool parse = true) {
   llama_token[] tokens;
@@ -102,19 +112,13 @@ void setRow(ref llama_batch batch, size_t row, llama_token token, llama_pos pos,
   batch.logits[row] = logits;
 }
 
-// Decode a single token at position pos into the KV cache; false on failure
-bool decode(ref LlamaModel model, ref llama_batch batch, llama_token token, llama_pos pos, llama_seq_id seq = 0) {
-  batch.setRow(0, token, pos, seq); batch.n_tokens = 1;
-  return(llama_decode(model.ctx, batch) == 0);
-}
-
 // Clean a text string by removing thinking
 string clean(string txt) {
-  auto x = txt.lastIndexOf("</think>\n"); return(strip(x >= 0?txt[x + "</think>\n".length .. $]: txt)); 
+  auto x = txt.lastIndexOf(THINK_END); return(strip(x >= 0?txt[x + THINK_END.length .. $]: txt)); 
 }
 
 // Try to find the start token of a model
-llama_token tokenOf(LlamaModel model, string token = "<|im_start|>") {
+llama_token tokenOf(LlamaModel model, string token = IM_START) {
   llama_token[] im_start_tokens = model.tokenize(token, false, true);
   return((im_start_tokens.length == 1) ? im_start_tokens[0] : LLAMA_TOKEN_NULL);
 }
@@ -152,25 +156,44 @@ LlamaModel session(LlamaModel weights,
   return(result);
 }
 
+enum int GRAMMAR_AT = 1;  /// Position of the grammar sampler in the json chain: temperature, grammar, distribution
+
 // Fill the sampler chains of an agent session: conversation, tool calls constrained by the GBNF grammar, and the unconstrained tool call chain
 void agentSamplers(ref LlamaModel model, string grammar) {
   llama_sampler_chain_add(model.sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(model.vocab), 64, 1.1f, 0.0f, 0.0f));
   llama_sampler_chain_add(model.sampler, llama_sampler_init_temp(0.7f));
   llama_sampler_chain_add(model.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-  model.grammar = llama_sampler_init_grammar(model.vocab, grammar.toStringz(), "root");
   llama_sampler_chain_add(model.json, llama_sampler_init_temp(0.3f));
-  llama_sampler_chain_add(model.json, model.grammar);
+  llama_sampler_chain_add(model.json, llama_sampler_init_grammar(model.vocab, grammar.toStringz(), "root"));
   llama_sampler_chain_add(model.json, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+  model.grammar = llama_sampler_chain_get(model.json, GRAMMAR_AT);
   llama_sampler_chain_add(model.jsonFast, llama_sampler_init_temp(0.3f));
   llama_sampler_chain_add(model.jsonFast, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 }
 
-// A view of a session for another agent: the context and weights are shared, the sampler chains are its own
-LlamaModel view(LlamaModel session, string grammar, llama_sampler_chain_params sp = llama_sampler_chain_default_params()) {
-  LlamaModel result = session;
-  result.chains(sp);
-  result.agentSamplers(grammar);
+// A copy of a model with sampler chains of its own: the context and weights are shared, the chains start fresh
+LlamaModel cloned(LlamaModel model) {
+  LlamaModel result = model;
+  result.sampler = llama_sampler_clone(model.sampler);
+  result.json = llama_sampler_clone(model.json);
+  result.jsonFast = llama_sampler_clone(model.jsonFast);
+  result.grammar = llama_sampler_chain_get(result.json, GRAMMAR_AT);
+  foreach(chain; [result.sampler, result.json, result.jsonFast]) llama_sampler_reset(chain);
   return(result);
+}
+
+// Sample a token from the logits at idx, inside a tool call without the grammar first and only apply it to the full vocabulary when it rejects the token
+llama_token sample(LlamaModel model, int idx, bool inToolCall) {
+  if(model.json && inToolCall) {
+    auto token = llama_sampler_sample(model.jsonFast, model.ctx, idx);
+    auto single = llama_token_data(token, 1.0f, 0.0f);
+    auto candidates = llama_token_data_array(&single, 1, -1, false);
+    llama_sampler_apply(model.grammar, &candidates);
+    if(candidates.data[0].logit == -float.infinity) return(llama_sampler_sample(model.json, model.ctx, idx));
+    llama_sampler_accept(model.json, token);
+    return(token);
+  }
+  return(llama_sampler_sample(model.sampler, model.ctx, idx));
 }
 
 // Load a model: the weights and one session

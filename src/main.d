@@ -14,8 +14,8 @@ import files : memento;
 import summary : Summary;
 import model : agentSamplers, embedding, context, free, freeSession, load, loadWeights, mCpu, mGpu, session;
 import sandbox : ensurePythonImage;
+import engine : Engine;
 import loop : turn;
-import swarm : Swarm;
 import time : currentDate;
 import tools : toolsToJSON, buildJsonGrammar;
 
@@ -37,6 +37,9 @@ int main(string[] args) {
   scope (exit) { summary.free(); }
   llama_sampler_chain_add(summary.sampler, llama_sampler_init_temp(0.3f));
   llama_sampler_chain_add(summary.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+  auto summaryEngine = new Engine(summary);
+  scope (exit) { summaryEngine.shutdown(); }
+  summaryEngine.start();
 
   // CPU: Embedding RAG model
   auto embed = load(["../LLMs/nomic-embed-text-v1.5.Q4_K_M.gguf"], mCpu(), embedding(1024));
@@ -50,23 +53,17 @@ int main(string[] args) {
   // Agent session with its own context and sampler chains (4096 / 8192 / 16384 [X] / 32768)
   auto model = weights.session(context(MAX_AGENTS * 32768, 1024, GGML_TYPE_Q8_0, true, MAX_AGENTS));
   scope (exit) { model.freeSession(); }
-  auto grammar = buildJsonGrammar();
-  model.agentSamplers(grammar);
-  auto swarm = new Swarm(model);
-  scope (exit) { swarm.shutdown(); }
+  model.agentSamplers(buildJsonGrammar());
+  auto engine = new Engine(model);
+  scope (exit) { engine.shutdown(); }
+  engine.start();
 
-  // Agent structure and RAG
+  // Agent structure and RAG, the sub-agents get the system prompt without the tools only the master uses
   auto agent = Agent(model: model, chat : llama_model_chat_template(model, null),
-                rag : new RAG(embed), 
-                summary : Summary(model : summary, chat: llama_model_chat_template(summary, null)),
-                swarm : swarm);
+                rag : new RAG(embed),
+                summary : Summary(model : summary, chat: llama_model_chat_template(summary, null), engine : summaryEngine),
+                engine : engine, seq : engine.acquire(), subPrompt : systemPrompt(toolsToJSON(["spawnAgent", "writeMemento"])));
   scope (exit) { utils.free(agent); }
-
-  // What the sub-agents share with the master, and the system prompt without the tools only the master uses
-  swarm.proto = agent;
-  swarm.grammar = grammar;
-  swarm.system = systemPrompt(toolsToJSON(["spawnAgent", "writeMemento"]));
-  swarm.start();
 
   // Classification mode: dub -- classify ["<state>" "<question>" "<optA>" "<optB>" ...]
   if (args.length > 1 && args[1] == "classify") {

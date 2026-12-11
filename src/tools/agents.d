@@ -14,28 +14,27 @@ import std.range : take, zip;
 
 import agent : Agent, clear;
 import loop : turn;
-import model : freeSamplers, view;
-import swarm : Swarm;
+import model : cloned, freeSamplers;
 import tools : Tool, RegisterTools;
 
 mixin RegisterTools;
 
 // Run a task on a sub-agent in a sequence of its own, returns its final answer
-string runChild(Swarm swarm, size_t id, string description) {
-  auto seq = swarm.acquire();  // Waits while all sequences are in use
-  Agent child = swarm.proto;
-  child.model = swarm.proto.model.view(swarm.grammar);
-  child.id = id; child.seq = seq; child.verbose = false;
-  child.history = [chatMessage("system", swarm.system), chatMessage("user", description)];
+string runChild(Agent parent, string description) {
+  auto seq = parent.engine.acquire();  // Waits while all sequences are in use
+  Agent child = parent;
+  child.model = parent.model.cloned();
+  child.seq = seq; child.verbose = false; child.kvPos = 0; child.kvMsgs = 0; child.tmp = []; child.bitmaps = [];
+  child.history = [chatMessage("system", parent.subPrompt), chatMessage("user", description)];
   scope(exit) {
     child.clear();  // The sequence must be empty before another agent takes it
     child.model.freeSamplers();
     utils.free(child);
-    swarm.release(seq);
+    parent.engine.release(seq);
   }
-  writefln("[a%d] start: %s", id, description.take(60).text);
+  writefln("[a%d] start: %s", seq, description.take(60).text);
   string answer = child.turn();
-  writefln("[a%d] done", id);
+  writefln("[a%d] done", seq);
   return(answer.length > 0 ? answer : "No answer, the sub-agent failed");
 }
 
@@ -50,9 +49,9 @@ string[] parseTasks(string tasks) {
 
 @Tool("Run sub-agents in parallel and return their final answers. tasks is a JSON array of task descriptions, a single task is also accepted. A sub-agent has the same tools but knows nothing of this conversation, so every task must be self-contained and name the files it needs. Use it for independent tasks.")
 string spawnAgent(ref Agent agent, string tasks) {
-  if(agent.id != 0) return("Error: sub-agents cannot spawn agents");
+  if(!agent.master) return("Error: sub-agents cannot spawn agents");
   auto list = parseTasks(tasks);
-  auto jobs = list.map!(t => task!runChild(agent.swarm, agent.swarm.newId(), t)).array;
+  auto jobs = list.map!(t => task!runChild(agent, t)).array;
   foreach(job; jobs) job.executeInNewThread();
   return(JSONValue(zip(list, jobs).map!(p => JSONValue(["task": JSONValue(p[0]), "answer": JSONValue(p[1].yieldForce)])).array).toString());
 }

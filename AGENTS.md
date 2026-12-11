@@ -10,12 +10,13 @@ data/
   RAG.bin         — Persisted RAG index (binary, native-endian, magic 0xBA610002)
 src/
   main.d          — Entry point: model loading, sampler setup, agent init, interactive/oneshot loop
-  model.d         — LlamaModel struct, load/free, tokenize/detokenize, context params
-  agent.d         — Agent struct, prompt generation, KV cache management, process/generate/clean
-  swarm.d         — Scheduler thread that owns the llama context: jobs, batched decode over sequences, sequence slots
+  chat.d          — The chat protocol in one place: tag constants and the tool call tracker
+  model.d         — LlamaModel struct, load/free/clone, tokenize/detokenize/render, sampling, context params
+  engine.d        — Engine: a llama context on a thread of its own. Jobs evaluate text, generate or score tokens, decoded in one batch over sequences. Sequence slots
+  agent.d         — Agent struct (one conversation), prompt generation, KV bookkeeping, process/generate/score/clean on the engine
   loop.d          — The tool calling loop of an agent (turn), used by the master and the sub-agents
   rag.d           — RAG class shared by all agents (monitor locked), chunk ingestion, embedding, cosine similarity, binary save/load
-  summary.d       — Summary struct, history condensation using a separate CPU model
+  summary.d       — Summary struct, history condensation on an engine of its own
   tools.d         — Tool registry, @Tool UDA, RegisterTools mixin, JSON grammar, tool executor
   utils.d         — Shared imports, isSafePath, setupConsole, RAG binary I/O helpers
   includes.c      — importC bridge: pulls in ggml.h, llama.h, mtmd.h

@@ -7,21 +7,21 @@ module summary;
 import includes;
 import utils;
 
-import agent : Agent, render;
-import model : clean, decode, LlamaModel, setRow, tokenize, detokenize;
+import engine : Engine, Job;
+import model : detokenize, LlamaModel, render;
 
 struct Summary {
   LlamaModel model;               /// Model pointer
   const(char)* chat;              /// Chat template for this model
+  Engine engine;                  /// Engine that owns the context of the model
   alias model this;
 }
 
-// Summarize a slice of chat history into a single condensed string, uses the summary model's own chat template and context.
-// Clears the summary model KV before and after to avoid state leakage.
-string summarize(ref Summary summary, llama_chat_message[] history) {
-  llama_memory_clear(llama_get_memory(summary.ctx), true);
-  llama_pos pos = 0;
+enum string summaryFmt = "[summary] process: %.1fs, generate: %.1fs";
 
+// Summarize a slice of chat history into a single condensed string, uses the summary model's own chat template and context.
+// The KV cache of the summary model is cleared first to avoid state leakage.
+string summarize(ref Summary summary, llama_chat_message[] history) {
   // Flatten history into plain text for the summarization prompt
   auto msgs = appender!string;
   foreach(msg; history) {
@@ -34,53 +34,12 @@ string summarize(ref Summary summary, llama_chat_message[] history) {
     chatMessage("user", msgs.data)
   ];
 
-  string prompt = render(summary.chat, msgHistory, true);  // Apply the summary model's own chat template
-
-  auto t0 = MonoTime.currTime;
-  summary.process(pos, prompt, false, false);
-  writefln("[summary] process: %.1fs", (MonoTime.currTime - t0).total!"msecs" / 1000.0);
-  auto t1 = MonoTime.currTime;
-  auto tokens = summary.generate(pos);
-  writefln("[summary] generate: %.1fs", (MonoTime.currTime - t1).total!"msecs" / 1000.0);
-  return summary.detokenize(tokens);
+  auto job = new Job(summary.model);
+  job.seq = summary.engine.acquire();  // One summary at a time, the others wait for the sequence
+  scope(exit) summary.engine.release(job.seq);
+  job.text = render(summary.chat, msgHistory, true);  // Apply the summary model's own chat template
+  job.add = false; job.parse = false; job.clear = true; job.generate = true; job.limit = 4096;
+  summary.engine.submit(job);
+  writefln(summaryFmt, job.usEval / 1e6, job.usTotal / 1e6);
+  return summary.detokenize(job.response);
 }
-
-// Tokenize and eval text into the summary model KV cache
-bool process(ref Summary summary, ref llama_pos pos, string text, bool add = true, bool parse = true) {
-  auto tokens = summary.tokenize(text, add, parse);
-  if(tokens.length == 0) return true;
-
-  int n_batch = llama_n_batch(summary.ctx);
-  llama_batch batch = llama_batch_init(n_batch, 0, 1);
-  scope(exit) llama_batch_free(batch);
-
-  int offset = 0;
-  while (offset < cast(int)tokens.length) {
-    int chunk = cast(int)tokens.length - offset;
-    if (chunk > n_batch) chunk = n_batch;
-
-    for (int i = 0; i < chunk; i++) { batch.setRow(i, tokens[offset + i], pos + offset + i, 0, offset + i == cast(int)tokens.length - 1); }
-    batch.n_tokens = chunk;
-    if (llama_decode(summary.ctx, batch) != 0) return false;
-    offset += chunk;
-  }
-  pos += cast(llama_pos)tokens.length;
-  return true;
-}
-
-// Generate tokens from the summary model
-llama_token[] generate(ref Summary summary, ref llama_pos pos, size_t maxTokens = 4096) {
-  llama_batch batch = llama_batch_init(1, 0, 1);
-  scope(exit) llama_batch_free(batch);
-
-  llama_token[] response;
-  for (size_t i = 0; i < maxTokens; i++) {
-    auto token = llama_sampler_sample(summary.sampler, summary.ctx, -1);
-    if (llama_vocab_is_eog(summary.vocab, token)) break;
-    response ~= token;
-    if (!summary.decode(batch, token, pos + cast(int)response.length - 1)) break;
-  }
-  pos += cast(llama_pos)response.length;
-  return response;
-}
-
