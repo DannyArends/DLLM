@@ -4,8 +4,6 @@
  */
 module model;
 
-import std.encoding : sanitize;
-
 import includes;
 import utils;
 

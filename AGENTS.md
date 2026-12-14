@@ -26,8 +26,9 @@ templates/
   AGENT.md        — System prompt template (format args: date, toolsJSON, memento)
   SUMMARY.md      — Summary model system prompt
   MEMENTO.md      — Persistent agent memory, written by writeMemento tool
-workspace/
-  RAG.bin         — Persisted RAG index (binary, native-endian, magic 0xBA610002)
+workspace/        — Agent scratch space, the only directory sandboxed code can write to
+data/
+  RAG.bin         — Persisted RAG index (binary, native-endian, magic 0xBA610002), kept outside the workspace
 deps/
   llama.cpp/      — llama.cpp submodule, must be built before DLLM
 ```

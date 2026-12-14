@@ -72,6 +72,7 @@ float cosineSimilarity(float[] a, float[] b) {
 
 // Save the RAG
 void save(ref RAG rag, string path, bool verbose = false) {
+  path.dirName.mkdirRecurse;
   auto f = File(path, "wb");
   f.rawWrite((&RAG_MAGIC)[0..1]);
   ulong n = rag.index.length;
