@@ -16,7 +16,7 @@ import std.regex : regex, replaceAll;
 import std.stdio : writefln;
 import std.string : strip, fromStringz;
 
-import agent : agent;
+import agent : Agent;
 import files : getTempPath;
 import rag : ingest;
 import tools : Tool, RegisterTools;
@@ -38,7 +38,7 @@ string receive(ref HTTP http) {
 }
 
 @Tool("Read the text of a web page into memory (RAG), no file is created. To get data for a script, use downloadFile instead.")
-string webFetch(string url) {
+string webFetch(ref Agent agent, string url) {
   try {
     //writefln("=== Fetching: %s", url);
     auto http = HTTP(url);
@@ -83,12 +83,12 @@ string webSearch(string query, string max_results) {
 }
 
 @Tool("Download an image from a URL to a local temporary file, returns the local file path")
-string downloadImage(string url) {
+string downloadImage(ref Agent agent, string url) {
   try {
     auto clean = url.split("?")[0].split("#")[0];  // strip query string and fragment
     string ext = clean.extension;
     if (ext.length == 0 || ext.length > 5) ext = ".png";
-    string path = getTempPath("image", ext[1..$]);
+    string path = agent.getTempPath("image", ext[1..$]);
     download(url, path);
     return(path);
   } catch (Exception e) { return("Error downloading image: " ~ e.msg); }

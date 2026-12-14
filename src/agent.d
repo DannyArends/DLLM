@@ -7,10 +7,9 @@ module agent;
 import includes;
 import utils;
 
-import model : clean, decode, detokenize, fit, LlamaModel, tokenOf, tokenize;
+import model : clean, decode, detokenize, LlamaModel, tokenOf, tokenize;
 import rag : RAG;
 import summary : Summary, summarize;
-import tools : ToolCall, executeTool;
 
 enum size_t GEN_RESERVE = 2048;   /// Tokens kept free for the next response when the size of a tool result is decided
 
@@ -27,9 +26,6 @@ struct Agent {
   bool verbose = false;           /// verbose output
   alias model this;
 }
-
-/// Global agent singleton — NOT thread-safe, only for use within tool callbacks
-__gshared Agent agent = Agent();
 
 // Render chat messages to a prompt string via the model's chat template
 string render(const(char)* chat, llama_chat_message[] msgs, bool addAssistant) {
@@ -97,17 +93,6 @@ string clean(ref Agent agent, llama_token[] tokens) {
 
 // Clear the KV-cache
 void clear(ref Agent agent) { llama_memory_clear(llama_get_memory(agent.ctx), true); agent.kvPos = 0; }
-
-// Execute all tool calls and format responses
-string execute(ref Agent agent, const ToolCall[] calls) {
-  size_t used = agent.kvPos + GEN_RESERVE;
-  size_t room = llama_n_ctx(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0;  // Tokens left for the results
-  return calls.map!((call) {
-    return JSONValue(["tool": JSONValue(call.name), 
-                      "args": JSONValue(call.arguments), 
-                      "result": JSONValue(agent.fit(executeTool(call.name, call.arguments), room / calls.length))]).toString();
-  }).join;
-}
 
 // Generate a reponse
 llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
