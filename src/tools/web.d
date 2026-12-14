@@ -10,7 +10,7 @@ import std.conv : to;
 import std.process : environment;
 import std.json : JSONValue, parseJSON;
 import std.format : format;
-import std.path : extension;
+import std.path : baseName, buildPath, extension;
 import std.net.curl : download, HTTP;
 import std.regex : regex, replaceAll;
 import std.stdio : writefln;
@@ -21,6 +21,7 @@ import files : getTempPath;
 import rag : ingest;
 import tools : Tool, RegisterTools;
 import model : tokenize;
+import utils : CWD;
 
 mixin RegisterTools;
 
@@ -91,5 +92,14 @@ string downloadImage(string url) {
     download(url, path);
     return(path);
   } catch (Exception e) { return("Error downloading image: " ~ e.msg); }
+}
+
+@Tool("Download a file from a URL into the workspace under the given file name, returns the local file path")
+string downloadFile(string url, string filename) {
+  try {
+    string path = buildPath(CWD, filename.baseName);
+    download(url, path);
+    return(path);
+  } catch (Exception e) { return("Error downloading file: " ~ e.msg); }
 }
 
