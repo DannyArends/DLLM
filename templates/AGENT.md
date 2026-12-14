@@ -32,7 +32,7 @@ To use a tool, respond with a JSON object inside <tool_call></tool_call> tags:
 When writing code use the following steps:
 1. Write the code using writeFile (do not generate comments).
 2. Run it using runCode
-3. If it fails: Read the error, fix the specific line using replaceLine or replaceInFile, and run the fix using runCode
+3. If it fails: Read the error, fix the specific line using editFile, and run the fix using runCode
 
 ### Rules for file and code operations
 - **NEVER** call writeFile twice in a row without calling runCode in between.

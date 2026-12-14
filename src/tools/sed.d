@@ -26,7 +26,8 @@ struct EditOp {
 }
 
 EditOp parseOp(string op) {
-  auto p = op[1..$].split(op[1]);
+  size_t d = op[0] == 's' ? 1 : 0;
+  auto p = op[d .. $].split(op[d]);
   if (p.length < 3) throw new Exception("invalid operation syntax");
   if (op[0] != 's' && !["d","i","a"].canFind(p[2])) throw new Exception("unknown command '" ~ p[2] ~ "', expected d, i, or a");
   return op[0] == 's' ? EditOp(p[1], "s", p[2], p.length > 3 && p[3].canFind('g')) : EditOp(p[1], p[2], p.length > 3 ? p[3..$].join(op[1]) : "");
@@ -47,7 +48,8 @@ string applyOp(EditOp op, string line, ref Regex!char re) {
   's/pattern/replacement/g' - replace all matches per line,
   '/pattern/d' - delete lines matching pattern,
   '/pattern/i/text' - insert text before lines matching pattern,
-  '/pattern/a/text' - append text after lines matching pattern")
+  '/pattern/a/text' - append text after lines matching pattern
+  Example: '/set_major_locator/d' deletes every line that contains set_major_locator")
 string editFile(string path, string op) {
   if (!isSafePath(path, "w")) return "Error: path outside allowed directory";
   if (!exists(path)) return "Error: file does not exist";

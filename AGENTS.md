@@ -18,7 +18,7 @@ src/
   tools/
     files.d       — File I/O tools: read, write, replace, grep, RAG ingest, image load, memento
     sandbox.d     — Docker sandboxed code execution (Python, JS, Bash, R, D)
-    web.d         — webFetch, webSearch, downloadImage
+    web.d         — webFetch, webSearch, downloadImage, downloadFile
     time.d        — Date/time tools
     encoding.d    — Base64, MD5, SHA256, UUID
     counting.d    — Word count, string length, occurrence count

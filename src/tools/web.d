@@ -37,7 +37,7 @@ string receive(ref HTTP http) {
   return(rec.data);
 }
 
-@Tool("Fetch the contents of an URL.")
+@Tool("Read the text of a web page into memory (RAG), no file is created. To get data for a script, use downloadFile instead.")
 string webFetch(string url) {
   try {
     //writefln("=== Fetching: %s", url);

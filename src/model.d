@@ -54,9 +54,6 @@ llama_context_params embedding(uint32_t n_batch = 512) {
   return(cp);
 }
 
-// Does the model think ?
-bool isThinking(LlamaModel model) { return(model.tokenize("<think>", false)[0] != LLAMA_TOKEN_NULL); }
-
 // Tokenize a string prompt into tokens
 llama_token[] tokenize(LlamaModel model, string txt, bool add = true, bool parse = true) {
   llama_token[] tokens;
