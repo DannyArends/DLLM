@@ -124,8 +124,16 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
 
   for(i = 0; i < (llama_n_ctx(agent.ctx) - agent.kvPos); i++) {
     // Figure out the sampler, and sample a token
-    auto sampler = (agent.json && inToolCall)? agent.json : agent.sampler;
-    auto token = llama_sampler_sample(sampler, agent.ctx, -1);
+    llama_token token;
+    if(inToolCall) {
+      token = llama_sampler_sample(agent.toolGuess, agent.ctx, -1);
+      auto single = llama_token_data(token, 1.0f, 0.0f);
+      auto candidates = llama_token_data_array(&single, 1, -1, false);
+      llama_sampler_apply(agent.toolGrammar, &candidates);
+      if(candidates.data[0].logit == -float.infinity) {
+        token = llama_sampler_sample(agent.toolStrict, agent.ctx, -1);
+      }else{ llama_sampler_accept(agent.toolStrict, token); }
+    } else { token = llama_sampler_sample(agent.prose, agent.ctx, -1); }
 
     // Break on EOG, continue on null & start tokens
     if(llama_vocab_is_eog(agent.vocab, token)){ break; }
@@ -140,7 +148,7 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
     tBuf ~= strTok;
     if(tBuf.length > MAX_TAG) tBuf = tBuf[$ - MAX_TAG .. $];
     if(!inToolCall && tBuf.endsWith("<tool_call>")) { inToolCall = true;  tBuf = ""; }
-    if(inToolCall && tBuf.endsWith("</tool_call>")) { inToolCall = false; tBuf = ""; llama_sampler_reset(agent.json); }
+    if(inToolCall && tBuf.endsWith("</tool_call>")) { inToolCall = false; tBuf = ""; llama_sampler_reset(agent.toolStrict); }
     if(!agent.decode(batch, token, agent.kvPos + cast(int)response.length - 1)) break;
   }
   if(verbose) {

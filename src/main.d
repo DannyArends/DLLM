@@ -26,8 +26,8 @@ int main(string[] args) {
   // CPU: Summary model with low temp sampler
   auto summary = load(["../LLMs/qwen2.5-0.5b-instruct-q4_k_m.gguf"], mGpu(), context(32768, 1024, GGML_TYPE_Q8_0, false));
   scope (exit) { summary.free(); }
-  llama_sampler_chain_add(summary.sampler, llama_sampler_init_temp(0.3f));
-  llama_sampler_chain_add(summary.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+  llama_sampler_chain_add(summary.prose, llama_sampler_init_temp(0.3f));
+  llama_sampler_chain_add(summary.prose, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
   // CPU: Embedding RAG model
   auto embed = load(["../LLMs/nomic-embed-text-v1.5.Q4_K_M.gguf"], mCpu(), embedding(1024));
@@ -38,15 +38,18 @@ int main(string[] args) {
                      "../LLMs/mmproj-Qwen3.5-4B-F16.gguf"], mGpu(), context(32768, 1024, GGML_TYPE_Q8_0, true));
   scope (exit) { model.free(); }
 
-  // Conversational sampler
-  llama_sampler_chain_add(model.sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(model.vocab), 64, 1.1f, 0.0f, 0.0f));
-  llama_sampler_chain_add(model.sampler, llama_sampler_init_temp(0.7f));
-  llama_sampler_chain_add(model.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+  // Free text sampler
+  llama_sampler_chain_add(model.prose, llama_sampler_init_penalties(llama_vocab_n_tokens(model.vocab), 64, 1.1f, 0.0f, 0.0f));
+  llama_sampler_chain_add(model.prose, llama_sampler_init_temp(0.7f));
+  llama_sampler_chain_add(model.prose, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
-  // JSON sampler
-  llama_sampler_chain_add(model.json, llama_sampler_init_temp(0.3f));
-  llama_sampler_chain_add(model.json, llama_sampler_init_grammar(model.vocab, buildJsonGrammar().toStringz(), "root"));
-  llama_sampler_chain_add(model.json, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+  // Tool call samplers: a guess without the grammar, and the strict one that has it
+  model.toolGrammar = llama_sampler_init_grammar(model.vocab, buildJsonGrammar().toStringz(), "root");
+  llama_sampler_chain_add(model.toolGuess, llama_sampler_init_temp(0.3f));
+  llama_sampler_chain_add(model.toolGuess, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+  llama_sampler_chain_add(model.toolStrict, llama_sampler_init_temp(0.3f));
+  llama_sampler_chain_add(model.toolStrict, model.toolGrammar);
+  llama_sampler_chain_add(model.toolStrict, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
   // Agent structure and RAG
   agent = Agent(model: model, chat : llama_model_chat_template(model, null),

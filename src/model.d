@@ -10,20 +10,24 @@ import includes;
 import utils;
 
 struct LlamaModel {
-  llama_model* model = null;      /// Model pointer
-  llama_context* ctx = null;      /// Context pointer
-  llama_vocab* vocab = null;      /// Vocabulary pointer
-  llama_sampler* sampler = null;  /// Sampler pointer
-  llama_sampler* json = null;  /// Sampler pointer
-  mtmd_context* vision = null;    /// Vision context pointer
+  llama_model* model = null;              /// Model pointer
+  llama_vocab* vocab = null;              /// Vocabulary pointer
+  llama_context* ctx = null;              /// Context pointer
+  mtmd_context* vision = null;            /// Vision context pointer
+
+  llama_sampler* prose = null;            /// Free text: thinking and answers
+  llama_sampler* toolGuess = null;        /// Tool call token, drawn without the grammar (fast)
+  llama_sampler* toolStrict = null;       /// Tool call token, drawn with the grammar over the whole vocabulary (the fallback)
+  llama_sampler* toolGrammar = null;      /// The grammar sampler inside toolStrict, to check a guess with
   alias model this;
 }
 
 // Free LlamaModel resources
 void free(ref LlamaModel model) {
   if (model.vision) { mtmd_free(model.vision); model.vision = null; }
-  if (model.sampler) { llama_sampler_free(model.sampler);  model.sampler = null; }
-  if (model.json) { llama_sampler_free(model.json);  model.json = null; }
+  if (model.prose) { llama_sampler_free(model.prose);  model.prose = null; }
+  if (model.toolGuess) { llama_sampler_free(model.toolGuess);  model.toolGuess = null; }
+  if (model.toolStrict) { llama_sampler_free(model.toolStrict);  model.toolStrict = null; model.toolGrammar = null; }
   if (model.ctx) { llama_free(model.ctx); model.ctx = null; }
   if (model.model) { llama_model_free(model.model); model.model = null; }
 }
@@ -112,8 +116,9 @@ LlamaModel load(const(char)*[] paths,
   };
   model.ctx = check(llama_init_from_model(model, cp), "Failed to create context");
   model.vocab = check(llama_model_get_vocab(model), "Failed to get vocabulary");
-  model.sampler = check(llama_sampler_chain_init(sp), "Failed to initialize sampler");
-  model.json = check(llama_sampler_chain_init(sp), "Failed to initialize json sampler");
+  model.prose = check(llama_sampler_chain_init(sp), "Failed to initialize prose sampler");
+  model.toolGuess = check(llama_sampler_chain_init(sp), "Failed to initialize tool guess sampler");
+  model.toolStrict = check(llama_sampler_chain_init(sp), "Failed to initialize strict tool sampler");
   if (paths.length > 1) {
     model.vision = check(mtmd_init_from_file(paths[1], model, mcp), "Failed to load vision model");
   }

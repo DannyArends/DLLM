@@ -82,7 +82,7 @@ llama_token[] generate(ref Summary summary, ref llama_pos pos, size_t maxTokens 
 
   llama_token[] response;
   for (size_t i = 0; i < maxTokens; i++) {
-    auto token = llama_sampler_sample(summary.sampler, summary.ctx, -1);
+    auto token = llama_sampler_sample(summary.prose, summary.ctx, -1);
     if (llama_vocab_is_eog(summary.vocab, token)) break;
     response ~= token;
     if (!summary.decode(batch, token, pos + cast(int)response.length - 1)) break;
