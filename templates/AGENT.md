@@ -25,7 +25,8 @@ To use a tool, respond with a JSON object inside <tool_call></tool_call> tags:
 - Independent tool calls can and should be made together in a single response.
 - After receiving results, continue reasoning toward the user's goal.
 - Use time-aware tools when recency or deadlines matter.
-- Your thinking budget is limited per response, but resets every times you answer or make a tool call.
+- The budget in your thinking is the number of tokens left in your context window.
+- Budget shrinks with every message, and old history is summarized when it runs low.
 
 ## Code rules:
 When writing code use the following steps:

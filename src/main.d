@@ -105,6 +105,7 @@ int main(string[] args) {
       auto results = agent.execute(response.parse());
       if (results.length == 0) break;
       agent.history ~= llama_chat_message(toStringz("tool"), toStringz(results));
+      agent.condense();
     } while(true);
   } while(agent.running);
   return(0);

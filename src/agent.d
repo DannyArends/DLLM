@@ -7,10 +7,12 @@ module agent;
 import includes;
 import utils;
 
-import model : clean, decode, detokenize, LlamaModel, tokenOf, tokenize;
+import model : clean, decode, detokenize, fit, LlamaModel, tokenOf, tokenize;
 import rag : RAG;
 import summary : Summary, summarize;
 import tools : ToolCall, executeTool;
+
+enum size_t GEN_RESERVE = 2048;   /// Tokens kept free for the next response when the size of a tool result is decided
 
 struct Agent {
   LlamaModel model;               /// LlamaModel used for the Agent
@@ -37,11 +39,16 @@ string render(const(char)* chat, llama_chat_message[] msgs, bool addAssistant) {
   return(buf.idup);
 }
 
+enum string budgetFmt = "<think>\nBudget: %d tokens\n";
+
 // Generate a full prompt addition
 string prompt(ref Agent agent, bool addAssistant = true) {
   string prompt = render(agent.chat, agent.history, addAssistant);
   if(agent.verbose) writefln("===\n%s===", prompt);
-  if(addAssistant) prompt ~= "<think>\nBudget: 2048 tokens\n";
+  if(addAssistant) {
+    size_t used = agent.tokenize(prompt, false, true).length;
+    prompt ~= format(budgetFmt, llama_n_ctx(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0);
+  }
   return(prompt);
 }
 
@@ -93,9 +100,12 @@ void clear(ref Agent agent) { llama_memory_clear(llama_get_memory(agent.ctx), tr
 
 // Execute all tool calls and format responses
 string execute(ref Agent agent, const ToolCall[] calls) {
-  return calls.map!((call) { return JSONValue(["tool": JSONValue(call.name), 
-                                               "args": JSONValue(call.arguments), 
-                                               "result": JSONValue(executeTool(call.name, call.arguments))]).toString();
+  size_t used = agent.kvPos + GEN_RESERVE;
+  size_t room = llama_n_ctx(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0;  // Tokens left for the results
+  return calls.map!((call) {
+    return JSONValue(["tool": JSONValue(call.name), 
+                      "args": JSONValue(call.arguments), 
+                      "result": JSONValue(agent.fit(executeTool(call.name, call.arguments), room / calls.length))]).toString();
   }).join;
 }
 
