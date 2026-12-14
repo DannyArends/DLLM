@@ -4,16 +4,17 @@
  */
 module web;
 
-import std.array : appender, split;
+import std.algorithm : map;
+import std.array : appender, array, split;
 import std.conv : to;
+import std.process : environment;
 import std.json : JSONValue, parseJSON;
 import std.format : format;
 import std.path : extension;
-import std.net.curl : download, get, HTTP;
+import std.net.curl : download, HTTP;
 import std.regex : regex, replaceAll;
 import std.stdio : writefln;
 import std.string : strip, fromStringz;
-import std.uri : encodeComponent;
 
 import agent : agent;
 import files : getTempPath;
@@ -23,7 +24,17 @@ import model : tokenize;
 
 mixin RegisterTools;
 
-string ingestFmt = "Web '%s' (%d characters, %d tokens), ingested as %d chunks into RAG";
+enum string ingestFmt = "Web '%s' (%d characters, %d tokens), ingested as %d chunks into RAG";
+enum string searchErrFmt = "Error: web search failed, HTTP %d (429 rate limit, 401/403 bad key or blocked IP). Do not retry, tell the user.";
+enum string searchFailFmt = "Error: web search failed (%s). Do not retry, use webFetch or downloadFile with a known URL.";
+
+// Perform the request and return the body of the response
+string receive(ref HTTP http) {
+  auto rec = appender!string;
+  http.onReceive = (ubyte[] data) { rec ~= cast(string)data; return data.length; };
+  http.perform();
+  return(rec.data);
+}
 
 @Tool("Fetch the contents of an URL.")
 string webFetch(string url) {
@@ -31,11 +42,7 @@ string webFetch(string url) {
     //writefln("=== Fetching: %s", url);
     auto http = HTTP(url);
     http.addRequestHeader("User-Agent", "Lynx (textmode)");
-
-    auto contentBuffer = appender!(ubyte[]);
-    http.onReceive = (ubyte[] data) { contentBuffer ~= data; return data.length; };
-    http.perform();
-    string content = cast(string)contentBuffer.data;
+    string content = http.receive();
 
     // Remove entire <head> section
     content = replaceAll(content, regex(r"<head[^>]*>.*?</head>", "gis"), "");
@@ -59,31 +66,19 @@ string webFetch(string url) {
 @Tool("Search the web using a query")
 string webSearch(string query, string max_results) {
   try {
-    int maxResults = to!int(max_results);
-    string url = "http://localhost:8080/search?q=" ~ encodeComponent(query) ~ "&format=json";
-    
-    // Fetch search results (already limited by API)
-    auto http = HTTP();
-    http.addRequestHeader("User-Agent", "Lynx (textmode)");
-    auto response = get(url, http);
-    auto json = parseJSON(cast(string)response);
-    JSONValue[] results;
-
-    if ("results" in json) {
-      foreach(i, item; json["results"].array) {
-        if (i >= maxResults) break;
-        JSONValue result = JSONValue.emptyObject;
-        result["title"] = "title" in item ? item["title"] : JSONValue("No title");
-        result["url"] = "url" in item ? item["url"] : JSONValue("");
-        //result["content"] = "content" in item ? item["content"] : JSONValue("");
-        //result["category"] = "category" in item ? item["category"] : JSONValue("");
-        //result["score"] = "score" in item ? item["score"] : JSONValue(0);
-        results ~= result;
-      }
+    auto key = environment.get("KEENABLE_API_KEY");
+    auto http = HTTP(key.length > 0 ? "https://api.keenable.ai/v1/search" : "https://api.keenable.ai/v1/search/public");
+    if(key.length > 0) http.addRequestHeader("X-API-Key", key); else http.addRequestHeader("X-Keenable-Title", "DLLM");
+    http.method = HTTP.Method.post;
+    http.setPostData(JSONValue(["query": JSONValue(query), "max_results": JSONValue(to!int(max_results))]).toString(), "application/json");
+    auto rec = http.receive();
+    if(http.statusLine.code != 200) {
+      writefln("[webSearch] HTTP %d: %s", http.statusLine.code, rec); // For the human, the model only gets the fixed message
+      return(format(searchErrFmt, http.statusLine.code));
     }
-
+    auto results = parseJSON(rec)["results"].array.map!(item => JSONValue(["title": item["title"], "url": item["url"]])).array;
     return(results.length > 0 ? JSONValue(results).toString() : "No results found");
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
+  } catch(Exception e) { return(format(searchFailFmt, e.msg)); }
 }
 
 @Tool("Download an image from a URL to a local temporary file, returns the local file path")
@@ -95,7 +90,6 @@ string downloadImage(string url) {
     string path = getTempPath("image", ext[1..$]);
     download(url, path);
     return(path);
-  } catch (Exception e) {
-    return("Error downloading image: " ~ e.msg);
-  }
+  } catch (Exception e) { return("Error downloading image: " ~ e.msg); }
 }
+
