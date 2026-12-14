@@ -4,6 +4,8 @@
  */
 module sandbox;
 
+version(Posix) import core.sys.posix.unistd : getgid, getuid;
+
 import std.file : isDir, write, exists;
 import std.format : format;
 import std.json : JSONValue;
@@ -35,16 +37,15 @@ string runCode(string language, string path) {
       default: return(format("Error: unsupported language '%s'", language));
     }
 
-    auto result = execute(["docker", "run", "--rm",
-      "--memory", "1024m",
-      "--cpus", "2.0",
-      "--stop-timeout", "30",
-      "--ulimit", "nofile=1024:1024",
+    string[] args = ["docker", "run", "--rm",
+      "--cpus", "2.0", "--memory", "1024m", "--memory-swap", "1024m", "--network", "none",
+      "--pids-limit", "256", "--ulimit", "nofile=1024:1024", "--ulimit", "fsize=268435456",
+      "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+      "--read-only", "--tmpfs", "/tmp:rw,nosuid,size=256m",
       "-v", path ~ ":/code:ro",
-      "-v", CWD ~ ":/workspace",
-      image,
-      "sh", "-c", "cd /workspace && " ~ lang_cmd  // lang_cmd = just the interpreter + /code
-    ]);
+      "-v", CWD ~ ":/workspace"];
+    version(Posix) args ~= ["--user", format("%d:%d", getuid(), getgid())];
+    auto result = execute(args ~ [image, "sh", "-c", "cd /workspace && timeout -s KILL 60 " ~ lang_cmd]);
     return(JSONValue([
       "exit_code": JSONValue(result.status),
       "output":    JSONValue(result.output.strip())

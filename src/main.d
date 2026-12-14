@@ -23,7 +23,7 @@ int main(string[] args) {
   scope (exit) { llama_backend_free(); }
   setupConsole();
 
-  // CPU: Summary model with low temp sampler
+  // GPU: Summary model with low temp sampler
   auto summary = load(["../LLMs/qwen2.5-0.5b-instruct-q4_k_m.gguf"], mGpu(), context(32768, 1024, GGML_TYPE_Q8_0, false));
   scope (exit) { summary.free(); }
   llama_sampler_chain_add(summary.prose, llama_sampler_init_temp(0.3f));
