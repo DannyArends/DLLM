@@ -132,7 +132,7 @@ string writeFile(ref Agent agent, string content, string extension = "txt") {
   try {
     string path = agent.getTempPath("agent", extension);
     path.write(content);
-    return(path);
+    return(path.baseName);
   } catch(Exception e) { return format("Error: %s", e.msg); }
 }
 

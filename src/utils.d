@@ -17,7 +17,7 @@ public import std.file : getcwd, exists, readText, remove, mkdirRecurse;
 public import std.json : JSONValue, parseJSON;
 public import std.math : sqrt, exp;
 public import std.numeric : dotProduct;
-public import std.path : buildNormalizedPath, absolutePath, isAbsolute, dirSeparator, dirName;
+public import std.path : baseName, buildNormalizedPath, absolutePath, isAbsolute, dirSeparator, dirName;
 public import std.parallelism : totalCPUs;
 public import std.random : uniform;
 public import std.range : take, zip;
@@ -49,6 +49,8 @@ bool isSafePath(string path, string f) {
 // Resolve a path given by the model in place, false when it is outside the allowed directories.
 // A relative path is the project root's when that exists or can be written, otherwise the workspace's
 bool resolve(ref string path, string f) {
+  string inSandbox = dirSeparator ~ CWD.baseName ~ dirSeparator;  // How the scripts in the sandbox see the workspace
+  if(buildNormalizedPath(path).startsWith(inSandbox)) path = buildNormalizedPath(CWD, buildNormalizedPath(path)[inSandbox.length .. $]);
   if(!path.isAbsolute) {
     string inRoot = buildNormalizedPath(CRD, path);
     path = (inRoot.exists || (f == "w" && isSafePath(inRoot, f))) ? inRoot : buildNormalizedPath(CWD, path);

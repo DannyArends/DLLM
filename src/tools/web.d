@@ -90,7 +90,7 @@ string downloadImage(ref Agent agent, string url) {
     if (ext.length == 0 || ext.length > 5) ext = ".png";
     string path = agent.getTempPath("image", ext[1..$]);
     download(url, path);
-    return(path);
+    return(path.baseName);
   } catch (Exception e) { return("Error downloading image: " ~ e.msg); }
 }
 
@@ -99,7 +99,7 @@ string downloadFile(string url, string filename) {
   try {
     string path = buildPath(CWD, filename.baseName);
     download(url, path);
-    return(path);
+    return(path.baseName);
   } catch (Exception e) { return("Error downloading file: " ~ e.msg); }
 }
 
