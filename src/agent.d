@@ -20,6 +20,7 @@ struct Agent {
   mtmd_bitmap*[] bitmaps;         /// Bitmaps loaded for the current process()
   string[] tmp;                   /// List of tmp files to be cleaned on exit
   llama_pos kvPos = 0;            /// Current Key-Value cache position (in tokens)
+  size_t kvMsgs = 0;              /// Number of history messages the KV cache currently represents, 0 is none
   RAG rag;                        /// Retrieval-Augmented Generation model
   Summary summary;                /// Summary model
   bool running = true;            /// Is the agent running (false = OneShot)
@@ -37,12 +38,12 @@ string render(const(char)* chat, llama_chat_message[] msgs, bool addAssistant) {
 
 enum string budgetFmt = "<think>\nBudget: %d tokens\n";
 
-// Generate a full prompt addition
-string prompt(ref Agent agent, bool addAssistant = true) {
-  string prompt = render(agent.chat, agent.history, addAssistant);
+// Generate the prompt addition for the history messages from onwards, the ones before it are already in the KV cache
+string prompt(ref Agent agent, bool addAssistant = true, size_t from = 0) {
+  string prompt = render(agent.chat, agent.history[from .. $], addAssistant);
   if(agent.verbose) writefln("===\n%s===", prompt);
   if(addAssistant) {
-    size_t used = agent.tokenize(prompt, false, true).length;
+    size_t used = agent.kvPos + agent.tokenize(prompt, false, true).length;
     prompt ~= format(budgetFmt, llama_n_ctx(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0);
   }
   return(prompt);
@@ -58,6 +59,7 @@ bool condense(ref Agent agent, float threshold = 0.60f, size_t keepTurns = 4) {
   auto head = agent.history.length > keepTurns ? agent.history[1 .. $ - keepTurns] : agent.history[1 .. $];
   auto summary = agent.summary.summarize(head);
   agent.history = [sysMsg, llama_chat_message(toStringz("assistant"), toStringz(summary))] ~ tail;
+  agent.kvMsgs = 0;
   writefln("[condense] Done. ~%d chars.", summary.length);
   return true;
 }
@@ -88,11 +90,12 @@ bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
 string clean(ref Agent agent, llama_token[] tokens) {
   auto noThink = agent.detokenize(tokens).clean();
   agent.history ~= llama_chat_message(toStringz("assistant"), toStringz(noThink));
+  agent.kvMsgs = agent.process("<|im_end|>\n", false) ? agent.history.length : 0;  // Close the assistant message in the KV cache, 0 forces a full prefill
   return(noThink);
 }
 
 // Clear the KV-cache
-void clear(ref Agent agent) { llama_memory_clear(llama_get_memory(agent.ctx), true); agent.kvPos = 0; }
+void clear(ref Agent agent) { llama_memory_clear(llama_get_memory(agent.ctx), true); agent.kvPos = 0; agent.kvMsgs = 0; }
 
 // Generate a reponse
 llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
