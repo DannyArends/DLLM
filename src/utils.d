@@ -19,6 +19,7 @@ public import std.math : sqrt, exp;
 public import std.numeric : dotProduct;
 public import std.path : buildNormalizedPath, absolutePath, isAbsolute, dirSeparator, dirName;
 public import std.parallelism : totalCPUs;
+public import std.random : uniform;
 public import std.range : take, zip;
 public import std.regex : regex, matchAll;
 public import std.stdio : File, readln, write, writeln, writef, writefln;
@@ -37,12 +38,22 @@ immutable string CWD;
 
 shared static this() {
   CRD = buildNormalizedPath(getcwd());
-  CWD = buildNormalizedPath(CRD ~ "/workspace") ~ dirSeparator;
+  CWD = buildNormalizedPath(CRD ~ dirSeparator ~ "workspace") ~ dirSeparator;
 }
 
 // True if path lies inside the project root ("r") or the workspace (otherwise), compared on a directory boundary
 bool isSafePath(string path, string f) {
   return((buildNormalizedPath(path.absolutePath()) ~ dirSeparator).startsWith((f == "r") ? CRD ~ dirSeparator : CWD));
+}
+
+// Resolve a path given by the model in place, false when it is outside the allowed directories.
+// A relative path is the project root's when that exists or can be written, otherwise the workspace's
+bool resolve(ref string path, string f) {
+  if(!path.isAbsolute) {
+    string inRoot = buildNormalizedPath(CRD, path);
+    path = (inRoot.exists || (f == "w" && isSafePath(inRoot, f))) ? inRoot : buildNormalizedPath(CWD, path);
+  }
+  return(isSafePath(path, f));
 }
 
 void free(T)(T agent) { foreach(file; agent.tmp) { if(file.exists()){ file.remove(); } } }
@@ -107,5 +118,17 @@ unittest {
   // Path traversal attempts
   check(isSafePath(CWD ~ "../src", "w") ? "true" : "false", "false", "isSafePath: traversal blocked for write");
   check(isSafePath(CWD ~ "../src", "r") ? "true" : "false", "true",  "isSafePath: traversal within CRD allowed for read");
+
+  // Relative paths: a bare name written goes to the workspace, an existing project file is read from the root
+  string p = "x.py";
+  check(p.resolve("w") ? p : "", CWD ~ "x.py", "resolve: bare name for write is the workspace's");
+  p = "workspace/x.py";
+  check(p.resolve("w") ? p : "", CWD ~ "x.py", "resolve: workspace prefix for write is not doubled");
+  p = "src/main.d";
+  check(p.resolve("r") ? p : "", buildNormalizedPath(CRD, "src/main.d"), "resolve: project file for read");
+  p = "src/main.d";
+  check(p.resolve("w") ? "yes" : "no", "no", "resolve: an existing project file is not writable");
+  p = "../outside.txt";
+  check(p.resolve("w") ? p : "", "", "resolve: traversal blocked for write");
 }
 

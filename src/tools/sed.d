@@ -13,7 +13,7 @@ import std.file : exists, readText, write;
 import std.regex : regex, replaceAll, replaceFirst, matchFirst, Regex, RegexException;
 import std.string : split, splitLines;
 
-import utils : isSafePath;
+import utils : resolve;
 import tools : Tool, RegisterTools;
 
 mixin RegisterTools;
@@ -51,15 +51,15 @@ string applyOp(EditOp op, string line, ref Regex!char re) {
   '/pattern/a/text' - append text after lines matching pattern
   Example: '/set_major_locator/d' deletes every line that contains set_major_locator")
 string editFile(string path, string op) {
-  if (!isSafePath(path, "w")) return "Error: path outside allowed directory";
-  if (!exists(path)) return "Error: file does not exist";
+  if(!path.resolve("w")) return "Error: path outside allowed directory";
+  if(!exists(path)) return "Error: file does not exist";
   try {
     auto eop = parseOp(op);
     auto re = regex(eop.pattern);
     auto result = readText(path).splitLines().map!(l => applyOp(eop, l, re)).filter!(l => l !is null).array;
     path.write(result.join("\n"));
     return format("OK (%d lines)", result.length);
-  } catch (RegexException e) { return format("Error: invalid regex: %s", e.msg);
-  } catch (Exception e) { return format("Error: %s", e.msg); }
+  } catch(RegexException e) { return format("Error: invalid regex: %s", e.msg);
+  } catch(Exception e) { return format("Error: %s", e.msg); }
 }
 

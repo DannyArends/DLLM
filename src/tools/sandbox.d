@@ -16,20 +16,20 @@ import std.string : strip, toLower, indexOf;
 import agent : Agent;
 import files : getTempPath;
 import tools : Tool, RegisterTools;
-import utils : isSafePath, CWD;
+import utils : CWD, resolve;
 
 mixin RegisterTools;
 
 @Tool("Execute code located at path in an isolated Docker sandbox, make sure path is an absolute path. Supported languages: 
 Python, Javascript, Bash, D, and R.")
 string runCode(ref Agent agent, string language, string path) {
-  if (!isSafePath(path, "w")) return(format("Error: path outside allowed directory: '%s'", CWD));
-  if (!exists(path)) return(format("Error: file '%s' does not exist", path));
-  if (isDir(path)) return(format("Error: path '%s' is a directory, not a file", path));
+  if(!path.resolve("w")) return(format("Error: path outside allowed directory: '%s'", CWD));
+  if(!exists(path)) return(format("Error: file '%s' does not exist", path));
+  if(isDir(path)) return(format("Error: path '%s' is a directory, not a file", path));
   try {
     string image;
     string lang_cmd;
-    switch (language.toLower()) {
+    switch(language.toLower()) {
       case "python":     image = "dllm-python";   lang_cmd = "python3 /code"; break;
       case "javascript": image = "node:alpine";   lang_cmd = "node /code";    break;
       case "bash":       image = "alpine";        lang_cmd = "sh /code";      break;
@@ -59,7 +59,7 @@ string runCode(ref Agent agent, string language, string path) {
 void ensurePythonImage(ref Agent agent, string tag = "dllm-python") {
   // Check if image exists
   auto check = execute(["docker", "images", "-q", tag]);
-  if (check.output.strip().length > 0) return;
+  if(check.output.strip().length > 0) return;
 
   // Build from inline Dockerfile
   writeln("[docker] Building Python sandbox image...");
@@ -69,6 +69,6 @@ void ensurePythonImage(ref Agent agent, string tag = "dllm-python") {
   auto tmp = agent.getTempPath("Dockerfile", "dock");  // no extension
   tmp.write(dockerfile);
   auto result = execute(["docker", "build", "-t", tag, "-f", tmp, "."]);
-  if (result.status != 0) writeln("[docker] Build failed: ", result.output);
+  if(result.status != 0) writeln("[docker] Build failed: ", result.output);
 }
 

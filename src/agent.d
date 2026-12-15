@@ -7,7 +7,7 @@ module agent;
 import includes;
 import utils;
 
-import model : clean, decode, detokenize, LlamaModel, tokenOf, tokenize;
+import model : clean, decode, detokenize, LlamaModel, marker, tokenOf, tokenize;
 import rag : RAG;
 import summary : Summary, summarize;
 
@@ -67,7 +67,7 @@ bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
   mtmd_input_chunks* chunks = mtmd_input_chunks_init();
   scope(exit) mtmd_input_chunks_free(chunks);
 
-  if(agent.verbose) writefln("[DEBUG] %d bmps, text contains %d markers", agent.bitmaps.length, text.count("<__media__>"));
+  if(agent.verbose) writefln("[DEBUG] %d bmps, text contains %d markers", agent.bitmaps.length, text.count(agent.marker));
 
   // Tokenize text & Images
   mtmd_input_text input = { text: text.toStringz(), text_len: text.length, add_special: add, parse_special: parse };
@@ -78,7 +78,7 @@ bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
   auto r = (t != 0) ? t : mtmd_helper_eval_chunks(agent.vision, agent.ctx, chunks, agent.kvPos, 0, llama_n_batch(agent.ctx), true, &agent.kvPos);
   if(agent.verbose){ writefln("prefill: %d tok, %d ms", chunks.nTokens, (MonoTime.currTime - t0).total!"msecs"); }
 
-  foreach(ref msg; agent.history) { msg.content = toStringz(fromStringz(msg.content).replace("<__media__>", "[media]")); }
+  foreach(ref msg; agent.history) { msg.content = toStringz(fromStringz(msg.content).replace(agent.marker, "[media]")); }
   foreach(bmp; agent.bitmaps) mtmd_bitmap_free(bmp);
   agent.bitmaps = [];
   return(r == 0);

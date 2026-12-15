@@ -98,6 +98,9 @@ llama_token tokenOf(LlamaModel model, string token = "<|im_start|>") {
   return((im_start_tokens.length == 1) ? im_start_tokens[0] : LLAMA_TOKEN_NULL);
 }
 
+// The marker that stands for an image in a prompt
+string marker(LlamaModel model) { return(fromStringz(mtmd_get_marker(model.vision)).idup); }
+
 // Load a model
 LlamaModel load(const(char)*[] paths,
                 llama_model_params mp = llama_model_default_params(),
@@ -105,7 +108,7 @@ LlamaModel load(const(char)*[] paths,
                 llama_sampler_chain_params sp = llama_sampler_chain_default_params(),
                 mtmd_context_params mcp = mtmd_context_params_default(),
                 bool verbose = false) {
-  if (verbose) writefln("Loading: '%s'", paths.map!fromStringz.join("', '"));
+  if(verbose) writefln("Loading: '%s'", paths.map!fromStringz.join("', '"));
   LlamaModel model = {
     model: check(llama_model_load_from_file(paths[0], mp), "Failed to load model")
   };
@@ -114,7 +117,8 @@ LlamaModel load(const(char)*[] paths,
   model.prose = check(llama_sampler_chain_init(sp), "Failed to initialize prose sampler");
   model.toolGuess = check(llama_sampler_chain_init(sp), "Failed to initialize tool guess sampler");
   model.toolStrict = check(llama_sampler_chain_init(sp), "Failed to initialize strict tool sampler");
-  if (paths.length > 1) {
+  if(paths.length > 1) {
+    mcp.media_marker = format("<__media_%08x__>", uniform!uint()).toStringz();
     model.vision = check(mtmd_init_from_file(paths[1], model, mcp), "Failed to load vision model");
   }
   return(model);

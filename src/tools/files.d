@@ -18,8 +18,8 @@ import std.stdio : writefln;
 import std.string : replace, strip, toStringz, splitLines, indexOf;
 import std.random : uniform;
 
-import utils : CWD, isSafePath;
-import model : tokenize;
+import utils : CWD, resolve;
+import model : marker, tokenize;
 import agent : Agent;
 import rag : query, ingest;
 import tools : Tool, RegisterTools;
@@ -45,7 +45,7 @@ string queryRAG(ref Agent agent, string question) {
 
 @Tool("Search for a pattern in files at path, returns up to max_results matching lines with file and line number")
 string grepFiles(string path, string pattern, string max_results) {
-  if (!isSafePath(path, "r")) return "Error: path outside allowed directories";
+  if(!path.resolve("r")) return "Error: path outside allowed directories";
   int maxLines = to!int(max_results);
   auto result = execute(["grep", "-rn", "-m", to!string(maxLines), pattern, path]);
   return result.output.strip().length > 0 ? result.output.strip() : "No matches found";
@@ -54,7 +54,7 @@ string grepFiles(string path, string pattern, string max_results) {
 @Tool("Read lines from a file located at path. Reads all lines from start to end (1-based) and returns them. 
 Set end to \"-1\" to read until the end of the file")
 string readFile(ref Agent agent, string path, string start = "1", string end = "-1") {
-  if (!isSafePath(path, "r")) return "Error: path outside allowed directories";
+  if(!path.resolve("r")) return "Error: path outside allowed directories";
   try {
     auto lines = readText(path).splitLines();
     int s = to!int(start) - 1;
@@ -71,7 +71,7 @@ string readFile(ref Agent agent, string path, string start = "1", string end = "
 
 @Tool("Read / Load the contents of a file located at path into the RAG.")
 string readFileIntoRAG(ref Agent agent, string path) {
-  if (!isSafePath(path, "r")) return "Error: path outside allowed directories";
+  if(!path.resolve("r")) return "Error: path outside allowed directories";
   auto text = readText(path);
   auto nChunk = agent.rag.ingest(text, path);
   return(ingestFmt.format(path, text.length, nChunk[0], nChunk[1]));
@@ -79,43 +79,43 @@ string readFileIntoRAG(ref Agent agent, string path) {
 
 @Tool("Check if a file or directory exists. Returns 'true' or 'false'.")
 string pathExists(string path) {
-  if(!isSafePath(path, "r")) return "Error: path outside allowed directories";
+  if(!path.resolve("r")) return "Error: path outside allowed directories";
   try{
-    return exists(path) ? "true" : "false";
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
+    return(exists(path) ? "true" : "false");
+  } catch(Exception e) { return(format("Error: %s", e.msg)); }
 }
 
 @Tool("Load an image at path into the vision context. The returned [image] marker embeds the image in the tool response.")
 string loadImage(ref Agent agent, string path) {
-  if(!isSafePath(path, "r")) return "Error: path outside allowed directories";
+  if(!path.resolve("r")) return "Error: path outside allowed directories";
   try{
     if(agent.vision is null) return("Error: vision context not initialized");
       mtmd_bitmap* bmp = mtmd_helper_bitmap_init_from_file(agent.vision, path.toStringz(), false, mtmd_helper_init_opt_default()).bitmap;
       if(bmp is null) return(format("Error: failed to load image at '%s'", path));
       agent.bitmaps ~= bmp;
-      return(format("Image loaded from '%s': <__media__>", path));
-  } catch (Exception e) { return format("Error: %s", e.msg); }
+      return(format("Image loaded from '%s': %s", path, agent.marker));
+  } catch(Exception e) { return format("Error: %s", e.msg); }
 }
 
 @Tool("Get file size in bytes. Returns an error if the file doesn't exist or is a directory.")
 string fileSize(string path) {
-  if (!isSafePath(path, "r")) return "Error: path outside allowed directories";
+  if(!path.resolve("r")) return "Error: path outside allowed directories";
   try {
-    if (!exists(path)) return "Error: File does not exist";
-    if (isDir(path)) return "Error: Path is a directory, not a file";
-    return to!string(getSize(path));
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
+    if(!exists(path)) return "Error: File does not exist";
+    if(isDir(path)) return "Error: Path is a directory, not a file";
+    return(to!string(getSize(path)));
+  } catch(Exception e) { return(format("Error: %s", e.msg)); }
 }
 
 @Tool("List files and directories in a path. Returns names, paths, type, and size")
 string listDirectory(string path) {
-  if (!isSafePath(path, "r")) return "Error: path outside allowed directories";
+  if(!path.resolve("r")) return "Error: path outside allowed directories";
   try {
-    if (!exists(path)) return "Error: Path does not exist";
-    if (!isDir(path)) return "Error: Path is not a directory";
+    if(!exists(path)) return "Error: Path does not exist";
+    if(!isDir(path)) return "Error: Path is not a directory";
 
     JSONValue[] entries;
-    foreach (entry; dirEntries(path, SpanMode.shallow)) {
+    foreach(entry; dirEntries(path, SpanMode.shallow)) {
       JSONValue item = JSONValue.emptyObject;
       item["name"] = JSONValue(baseName(entry.name));
       item["path"] = JSONValue(buildNormalizedPath(entry.name));
@@ -123,8 +123,8 @@ string listDirectory(string path) {
       item["size"] = entry.isDir ? JSONValue("-") : JSONValue(entry.size);
       entries ~= item;
     }
-    return JSONValue(entries).toString();
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
+    return(JSONValue(entries).toString());
+  } catch(Exception e) { return(format("Error: %s", e.msg)); }
 }
 
 @Tool("Write content to a file in the ./workspace/ folder. Returns a path to the file.")
@@ -132,8 +132,8 @@ string writeFile(ref Agent agent, string content, string extension = "txt") {
   try {
     string path = agent.getTempPath("agent", extension);
     path.write(content);
-    return path;
-  } catch (Exception e) { return format("Error: %s", e.msg); }
+    return(path);
+  } catch(Exception e) { return format("Error: %s", e.msg); }
 }
 
 @Tool("Write a Memento to your future self, returns nothing")
@@ -141,16 +141,17 @@ string writeMemento(string content) {
   try {
     memento.write(content);
     writefln("=== Wrote to '%s'", memento);
-    return JSONValue.emptyObject.toString();
-  } catch (Exception e) { return(format("Error: %s", e.msg)); }
+    return(JSONValue.emptyObject.toString());
+  } catch(Exception e) { return(format("Error: %s", e.msg)); }
 }
 
 @Tool("Plays a 16-bit PCM WAV file at path on the host speakers.")
 string playWAV(string path) {
-  if (!isSafePath(path, "r")) return "Error: path outside allowed directories";
-  if (!exists(path)) return "Error: file does not exist";
-  if (path.canFind("'", ";", "&", "|", "`")) return "Error: invalid characters in path";
+  if(!path.resolve("r")) return "Error: path outside allowed directories";
+  if(!exists(path)) return "Error: file does not exist";
+  if(path.canFind("'", ";", "&", "|", "`")) return "Error: invalid characters in path";
   version(Windows) { auto r = execute(["powershell", "-c", "(New-Object Media.SoundPlayer '" ~ path ~ "').PlaySync()"]); }
   version(linux) { auto r = execute(["aplay", path]); }
   return r.status == 0 ? "OK" : "Error: " ~ r.output.strip();
 }
+
