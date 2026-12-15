@@ -124,20 +124,17 @@ ws ::= [ \t\n\r]*
 // Execute all tool calls and format responses
 string execute(ref Agent agent, const ToolCall[] calls) {
   size_t used = agent.kvPos + GEN_RESERVE;
-  size_t room = llama_n_ctx(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0;  // Tokens left for the results
-  return calls.map!((call) {
-    return JSONValue(["tool": JSONValue(call.name), 
-                      "args": JSONValue(call.arguments), 
-                      "result": JSONValue(agent.fit(executeTool(agent, call.name, call.arguments), room / calls.length))]).toString();
-  }).join;
+  size_t room = llama_n_ctx(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0;
+  return calls.map!(call => agent.executeTool(call, room / calls.length)).join;
 }
 
-// Execute tool by name with JSON arguments
-string executeTool(ref Agent agent, string toolName, JSONValue args) {
+// Execute a tool call by name, returns the result fitted into room tokens as JSON
+string executeTool(ref Agent agent, const ToolCall call, size_t room) {
+  string result = "Error: unknown tool '" ~ call.name ~ "'";
   try {
-    foreach(tool; ALL_TOOLS) { if(tool.name == toolName){ return(tool.executor(agent, args)); } }
-    return("Error: unknown tool '" ~ toolName ~ "'");
-  } catch (Exception e) { return(format("Error executing tool: %s", e.msg)); }
+    foreach(tool; ALL_TOOLS) { if(tool.name == call.name) { result = tool.executor(agent, call.arguments); break; } }
+  } catch (Exception e) { result = format("Error executing tool: %s", e.msg); }
+  return(JSONValue(["tool": call.name, "result": agent.fit(result, room)]).toString());
 }
 
 // Generate tools JSON for system prompt
