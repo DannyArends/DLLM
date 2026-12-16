@@ -17,6 +17,10 @@ import tools : toolsToJSON, parse, buildJsonGrammar, execute;
 import sandbox : ensurePythonImage;
 import time : currentDate;
 
+enum string prefillFmt = "prefill: %d tok, %d ms";
+enum string toolsFmt = "tools: %d ms";
+enum string sessionFmt = "[speed] prefill %d tok in %.1f s | generate %d tok in %.1f s (sample %.1f s, decode %.1f s) | tools %.1f s";
+
 int main(string[] args) {
   // Initialize Llama and set UTF-8 console output
   llama_backend_init();
@@ -55,8 +59,11 @@ int main(string[] args) {
   auto agent = Agent(model: model, chat : llama_model_chat_template(model, null),
                 rag : RAG(model : embed), 
                 summary : Summary(model : summary, chat: llama_model_chat_template(summary, null)) );
-  scope (exit) { utils.free(agent); }
-
+  scope (exit) {
+    auto s = agent.time;
+    writefln(sessionFmt, s.nPrefill, s.usPrefill / 1e6, s.nGenerate, (s.usSample + s.usDecode) / 1e6, s.usSample / 1e6, s.usDecode / 1e6, s.usTools / 1e6);
+    utils.free(agent);
+  }
   // Classification mode: dub -- classify ["<state>" "<question>" "<optA>" "<optB>" ...]
   if (args.length > 1 && args[1] == "classify") {
     if (args.length >= 6) {                       // One-shot (quote multi-word options)
@@ -102,11 +109,17 @@ int main(string[] args) {
     agent.condense();
     do { // Agent tool calling loop
       if(agent.kvMsgs == 0) agent.clear();
+      auto kv0 = agent.kvPos;
+      auto tp = MonoTime.currTime;
       if(!agent.process(agent.prompt(true, agent.kvMsgs), false)) { writeln("[ERROR] prompt evaluation failed"); agent.kvMsgs = 0; break; }
+      writefln(prefillFmt, agent.kvPos - kv0, (MonoTime.currTime - tp).total!"msecs");
       auto tokens = agent.generate();
       auto response = agent.clean(tokens);
+      auto tt = MonoTime.currTime;
       auto results = agent.execute(response.parse());
+      agent.time.usTools += (MonoTime.currTime - tt).total!"usecs";
       if (results.length == 0) break;
+      writefln(toolsFmt, (MonoTime.currTime - tt).total!"msecs");
       agent.history ~= llama_chat_message(toStringz("tool"), toStringz(results));
       agent.condense();
     } while(true);

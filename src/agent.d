@@ -10,8 +10,10 @@ import utils;
 import model : clean, decode, detokenize, LlamaModel, marker, tokenOf, tokenize;
 import rag : RAG;
 import summary : Summary, summarize;
+import timing : Timing;
 
 enum size_t GEN_RESERVE = 2048;   /// Tokens kept free for the next response when the size of a tool result is decided
+enum string timingFmt = "\n===[%.1f tok/s, sample %.1f ms/tok, decode %.1f ms/tok]\n";
 
 struct Agent {
   LlamaModel model;               /// LlamaModel used for the Agent
@@ -23,6 +25,7 @@ struct Agent {
   size_t kvMsgs = 0;              /// Number of history messages the KV cache currently represents, 0 is none
   RAG rag;                        /// Retrieval-Augmented Generation model
   Summary summary;                /// Summary model
+  Timing time;                    /// Where the time went
   bool running = true;            /// Is the agent running (false = OneShot)
   bool verbose = false;           /// verbose output
   alias model this;
@@ -78,7 +81,9 @@ bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
 
   // Evaluate into KV cache, only when tokenization succeeded
   auto r = (t != 0) ? t : mtmd_helper_eval_chunks(agent.vision, agent.ctx, chunks, agent.kvPos, 0, llama_n_batch(agent.ctx), true, &agent.kvPos);
-  if(agent.verbose){ writefln("prefill: %d tok, %d ms", chunks.nTokens, (MonoTime.currTime - t0).total!"msecs"); }
+
+  agent.time.usPrefill += (MonoTime.currTime - t0).total!"usecs";
+  agent.time.nPrefill += chunks.nTokens;
 
   foreach(ref msg; agent.history) { msg.content = toStringz(fromStringz(msg.content).replace(agent.marker, "[media]")); }
   foreach(bmp; agent.bitmaps) mtmd_bitmap_free(bmp);
@@ -109,10 +114,12 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
   bool inToolCall = false;
   size_t i = 0;
   auto t0 = MonoTime.currTime;
+  long usSample = 0, usDecode = 0;
 
   for(i = 0; i < (llama_n_ctx(agent.ctx) - agent.kvPos); i++) {
     // Figure out the sampler, and sample a token
     llama_token token;
+    auto ts = MonoTime.currTime;
     if(inToolCall) {
       token = llama_sampler_sample(agent.toolGuess, agent.ctx, -1);
       auto single = llama_token_data(token, 1.0f, 0.0f);
@@ -122,6 +129,7 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
         token = llama_sampler_sample(agent.toolStrict, agent.ctx, -1);
       }else{ llama_sampler_accept(agent.toolStrict, token); }
     } else { token = llama_sampler_sample(agent.prose, agent.ctx, -1); }
+    usSample += (MonoTime.currTime - ts).total!"usecs";
 
     // Break on EOG, continue on null & start tokens
     if(llama_vocab_is_eog(agent.vocab, token)){ break; }
@@ -137,12 +145,18 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
     if(tBuf.length > MAX_TAG) tBuf = tBuf[$ - MAX_TAG .. $];
     if(!inToolCall && tBuf.endsWith("<tool_call>")) { inToolCall = true;  tBuf = ""; }
     if(inToolCall && tBuf.endsWith("</tool_call>")) { inToolCall = false; tBuf = ""; llama_sampler_reset(agent.toolStrict); }
-    if(!agent.decode(batch, token, agent.kvPos + cast(int)response.length - 1)) break;
+    auto td = MonoTime.currTime;
+    bool ok = agent.decode(batch, token, agent.kvPos + cast(int)response.length - 1);
+    llama_synchronize(agent.ctx);  // The GPU is asynchronous, count its wait as decode
+    usDecode += (MonoTime.currTime - td).total!"usecs";
+    if(!ok) break;
   }
-  if(verbose) {
-    if (time) { writef("\n===[%.1f tok/s]", i * 1000.0 / (MonoTime.currTime - t0).total!"msecs"); }
-    write("\n"); stdout.fflush();
+  if (time) {
+    size_t n = response.length > 0 ? response.length : 1;
+    writef(timingFmt, i * 1000.0 / (MonoTime.currTime - t0).total!"msecs", usSample / 1000.0 / n, usDecode / 1000.0 / n);
   }
+  agent.time.usSample += usSample; agent.time.usDecode += usDecode; agent.time.nGenerate += response.length;
   agent.kvPos += response.length;
   return(response);
 }
+
