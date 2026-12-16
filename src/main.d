@@ -12,13 +12,15 @@ import classify : classify, Verdict;
 import rag : RAG, load, save;
 import files : memento;
 import summary : Summary;
-import model : load, mGpu, mCpu, context, embedding, free;
+import model : load, mGpu, mCpu, candidateSampling, context, embedding, free;
 import tools : toolsToJSON, parse, buildJsonGrammar, execute;
 import sandbox : ensurePythonImage;
 import time : currentDate;
 
+enum size_t CANDIDATES = 256;  /// Tokens per position that the GPU keeps for the CPU samplers
 enum string prefillFmt = "prefill: %d tok, %d ms";
 enum string toolsFmt = "tools: %d ms";
+enum string samplingFmt = "[sampling] %s";
 enum string sessionFmt = "[speed] prefill %d tok in %.1f s | generate %d tok in %.1f s (sample %.1f s, decode %.1f s) | tools %.1f s";
 
 int main(string[] args) {
@@ -85,6 +87,7 @@ int main(string[] args) {
   }
 
   agent.ensurePythonImage();
+  writefln(samplingFmt, model.candidateSampling() ? "candidates from the GPU" : "CPU");
   agent.rag.load("data/RAG.bin");
   scope(exit) agent.rag.save("data/RAG.bin");
 

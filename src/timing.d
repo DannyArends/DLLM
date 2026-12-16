@@ -1,3 +1,9 @@
+/** 
+ * Authors: Danny Arends
+ * License: GPL-v3 (See accompanying file LICENSE.txt or copy at https://www.gnu.org/licenses/gpl-3.0.en.html)
+ */
+module timing;
+
 /// Time per phase in microseconds, and the tokens handled in it
 struct Timing {
   long usPrefill = 0;             /// Evaluating prompts into the KV cache

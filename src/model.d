@@ -17,7 +17,17 @@ struct LlamaModel {
   llama_sampler* toolGuess = null;        /// Tool call token, drawn without the grammar (fast)
   llama_sampler* toolStrict = null;       /// Tool call token, drawn with the grammar over the whole vocabulary (the fallback)
   llama_sampler* toolGrammar = null;      /// The grammar sampler inside toolStrict, to check a guess with
+  llama_sampler* candidates = null;       /// GPU sampler, keeps the best tokens per position for the CPU samplers
   alias model this;
+}
+
+// Let the GPU keep the best k tokens per position for the CPU samplers, false when the backend refuses
+bool candidateSampling(ref LlamaModel model, size_t k = 256) {
+  model.candidates = llama_sampler_chain_init(llama_sampler_chain_default_params());
+  llama_sampler_chain_add(model.candidates, llama_sampler_init_top_k(k));
+  if(llama_set_sampler(model.ctx, 0, model.candidates)) return(true);
+  llama_sampler_free(model.candidates); model.candidates = null;
+  return(false);
 }
 
 // Free LlamaModel resources
@@ -26,6 +36,7 @@ void free(ref LlamaModel model) {
   if (model.prose) { llama_sampler_free(model.prose);  model.prose = null; }
   if (model.toolGuess) { llama_sampler_free(model.toolGuess);  model.toolGuess = null; }
   if (model.toolStrict) { llama_sampler_free(model.toolStrict);  model.toolStrict = null; model.toolGrammar = null; }
+  if (model.candidates) { llama_set_sampler(model.ctx, 0, null); llama_sampler_free(model.candidates); model.candidates = null; }
   if (model.ctx) { llama_free(model.ctx); model.ctx = null; }
   if (model.model) { llama_model_free(model.model); model.model = null; }
 }
