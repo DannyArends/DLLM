@@ -7,7 +7,7 @@ module main;
 import includes;
 import utils;
 
-import agent : Agent, condense, prompt, process, generate, gpuSampling, clean, clear;
+import agent : Agent, condense, prompt, process, generate, clean, clear;
 import classify : classify, Verdict;
 import rag : RAG, load, save;
 import files : memento;
@@ -19,8 +19,7 @@ import time : currentDate;
 
 enum string prefillFmt = "prefill: %d tok, %d ms";
 enum string toolsFmt = "tools: %d ms";
-enum string samplingFmt = "[sampling] %s";
-enum string sessionFmt = "[speed] prefill %d tok in %.1f s | generate %d tok in %.1f s (sample %.1f s, decode %.1f s) | tools %.1f s | sampler switches %.1f s";
+enum string sessionFmt = "[speed] prefill %d tok in %.1f s | generate %d tok in %.1f s (sample %.1f s, decode %.1f s) | tools %.1f s";
 
 int main(string[] args) {
   // Initialize Llama and set UTF-8 console output
@@ -62,8 +61,7 @@ int main(string[] args) {
                 summary : Summary(model : summary, chat: llama_model_chat_template(summary, null)) );
   scope (exit) {
     auto s = agent.time;
-    writefln(sessionFmt, s.nPrefill, s.usPrefill / 1e6, s.nGenerate, (s.usSample + s.usDecode) / 1e6,
-             s.usSample / 1e6, s.usDecode / 1e6, s.usTools / 1e6, s.usSwitch / 1e6);
+    writefln(sessionFmt, s.nPrefill, s.usPrefill / 1e6, s.nGenerate, (s.usSample + s.usDecode) / 1e6, s.usSample / 1e6, s.usDecode / 1e6, s.usTools / 1e6);
     utils.free(agent);
   }
   // Classification mode: dub -- classify ["<state>" "<question>" "<optA>" "<optB>" ...]
@@ -87,9 +85,6 @@ int main(string[] args) {
   }
 
   agent.ensurePythonImage();
-  agent.gpuReady = environment.get("DLLM_GPU_SAMPLING").length > 0;  // Experimental: set it to sample prose on the GPU
-  agent.gpuSampling(true);
-  writefln(samplingFmt, agent.gpuOn ? "prose on the GPU" : "CPU");
   agent.rag.load("data/RAG.bin");
   scope(exit) agent.rag.save("data/RAG.bin");
 

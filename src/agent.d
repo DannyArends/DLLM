@@ -27,9 +27,6 @@ struct Agent {
   Summary summary;                /// Summary model
   Timing time;                    /// Where the time went
   bool running = true;            /// Is the agent running (false = OneShot)
-  bool gpuReady = false;          /// Sample prose on the GPU when the backend can (experimental)
-  bool gpuOn = false;             /// The backend sampler is installed on sequence 0
-  bool switched = false;          /// The sampler changed since the last decode
   bool verbose = false;           /// verbose output
   alias model this;
 }
@@ -105,14 +102,6 @@ string clean(ref Agent agent, llama_token[] tokens) {
 // Clear the KV-cache
 void clear(ref Agent agent) { llama_memory_clear(llama_get_memory(agent.ctx), true); agent.kvPos = 0; agent.kvMsgs = 0; }
 
-// Install or remove the backend sampler of sequence 0, the CPU samplers in tool calls need the raw logits it withholds
-void gpuSampling(ref Agent agent, bool on) {
-  if(!agent.gpuReady || agent.gpuOn == on) return;
-  if(!llama_set_sampler(agent.ctx, 0, on ? agent.prose : null)) { agent.gpuReady = false; return; }  // Not offloadable
-  agent.gpuOn = on;
-  agent.switched = true;
-}
-
 // Generate a reponse
 llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
   auto batch = llama_batch_ext_init(agent.ctx);
@@ -126,7 +115,6 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
   size_t i = 0;
   auto t0 = MonoTime.currTime;
   long usSample = 0, usDecode = 0;
-  agent.gpuSampling(true);
 
   for(i = 0; i < (llama_n_ctx(agent.ctx) - agent.kvPos); i++) {
     // Figure out the sampler, and sample a token
@@ -140,12 +128,7 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
       if(candidates.data[0].logit == -float.infinity) {
         token = llama_sampler_sample(agent.toolStrict, agent.ctx, -1);
       }else{ llama_sampler_accept(agent.toolStrict, token); }
-    } else {
-      llama_synchronize(agent.ctx);  // Wait for the GPU sampler before reading its token
-      token = agent.gpuOn ? llama_get_sampled_token_ith(agent.ctx, -1) : LLAMA_TOKEN_NULL;
-      if(token == LLAMA_TOKEN_NULL) { token = llama_sampler_sample(agent.prose, agent.ctx, -1);
-      } else { llama_sampler_accept(agent.prose, token); }
-    }
+    } else { token = llama_sampler_sample(agent.prose, agent.ctx, -1); }
     usSample += (MonoTime.currTime - ts).total!"usecs";
 
     // Break on EOG, continue on null & start tokens
@@ -162,12 +145,10 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
     if(tBuf.length > MAX_TAG) tBuf = tBuf[$ - MAX_TAG .. $];
     if(!inToolCall && tBuf.endsWith("<tool_call>")) { inToolCall = true;  tBuf = ""; }
     if(inToolCall && tBuf.endsWith("</tool_call>")) { inToolCall = false; tBuf = ""; llama_sampler_reset(agent.toolStrict); }
-    agent.gpuSampling(!inToolCall);
     auto td = MonoTime.currTime;
     bool ok = agent.decode(batch, token, agent.kvPos + cast(int)response.length - 1);
     llama_synchronize(agent.ctx);  // The GPU is asynchronous, count its wait as decode
     usDecode += (MonoTime.currTime - td).total!"usecs";
-    if(agent.switched) { agent.time.usSwitch += (MonoTime.currTime - td).total!"usecs"; agent.switched = false; }
     if(!ok) break;
   }
   if (time) {
