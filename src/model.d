@@ -26,7 +26,7 @@ void free(ref LlamaModel model) {
   if (model.prose) { llama_sampler_free(model.prose);  model.prose = null; }
   if (model.toolGuess) { llama_sampler_free(model.toolGuess);  model.toolGuess = null; }
   if (model.toolStrict) { llama_sampler_free(model.toolStrict);  model.toolStrict = null; model.toolGrammar = null; }
-  if (model.ctx) { llama_free(model.ctx); model.ctx = null; }
+  if (model.ctx) { llama_set_sampler(model.ctx, 0, null); llama_free(model.ctx); model.ctx = null; }
   if (model.model) { llama_model_free(model.model); model.model = null; }
 }
 

@@ -19,6 +19,7 @@ public import std.math : sqrt, exp;
 public import std.numeric : dotProduct;
 public import std.path : baseName, buildNormalizedPath, absolutePath, isAbsolute, dirSeparator, dirName;
 public import std.parallelism : totalCPUs;
+public import std.process : environment;
 public import std.random : uniform;
 public import std.range : take, zip;
 public import std.regex : regex, matchAll;
