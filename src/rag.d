@@ -29,8 +29,14 @@ struct RAG {
 float[] embed(RAG rag, llama_token[] tokens, string task) {
   auto pre = rag.tokenize(task ~ ": ", true, false);  // [CLS] prefix [SEP]
   auto full = pre[0 .. $ - 1] ~ tokens ~ pre[$ - 1 .. $];
-  llama_batch batch = llama_batch_get_one(full.ptr, cast(int)full.length);
-  if (llama_encode(rag.ctx, batch) != 0) { writeln("encode failed"); return []; }
+  llama_batch_ext* batch = llama_batch_ext_init(rag.ctx);
+  scope(exit) llama_batch_ext_free(batch);
+  foreach(i, token; full) {
+    llama_pos pos = cast(llama_pos)i;
+    llama_batch_ext_add_token(batch, 0, token);
+    llama_batch_ext_set_pos(batch, cast(int)i, &pos);
+  }
+  if(llama_process(rag.ctx, LLAMA_PROCESS_TYPE_ENCODE, batch) != 0) { writeln("encode failed"); return []; }
   float* e = llama_get_embeddings_seq(rag.ctx, 0);
   if (e is null) { writeln("embeddings null"); return []; }
   return(e[0..llama_model_n_embd(rag)].dup);

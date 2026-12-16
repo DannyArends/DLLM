@@ -80,11 +80,12 @@ string fit(LlamaModel model, string text, size_t maxTokens) {
 }
 
 // Decode a single token at position pos into the KV cache; false on failure
-bool decode(ref LlamaModel model, ref llama_batch batch, llama_token token, llama_pos pos) {
-  batch.token[0] = token; batch.pos[0] = pos;
-  batch.logits[0] = 1;    batch.n_tokens = 1;
-  batch.n_seq_id[0] = 1;  batch.seq_id[0][0] = 0;
-  return(llama_decode(model.ctx, batch) == 0);
+bool decode(ref LlamaModel model, llama_batch_ext* batch, llama_token token, llama_pos pos) {
+  llama_batch_ext_clear(batch);
+  llama_batch_ext_add_token(batch, 0, token);
+  llama_batch_ext_set_pos(batch, 0, &pos);
+  llama_batch_ext_set_output_logits(batch, 0, true);
+  return(llama_process(model.ctx, LLAMA_PROCESS_TYPE_DECODE, batch) == 0);
 }
 
 // Clean a text string by removing thinking

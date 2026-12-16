@@ -52,23 +52,22 @@ bool process(ref Summary summary, ref llama_pos pos, string text, bool add = tru
   if (tokens.length == 0) return true;
 
   int n_batch = llama_n_batch(summary.ctx);
-  llama_batch batch = llama_batch_init(n_batch, 0, 1);
-  scope(exit) llama_batch_free(batch);
+  llama_batch_ext* batch = llama_batch_ext_init(summary.ctx);
+  scope(exit) llama_batch_ext_free(batch);
 
   int offset = 0;
   while (offset < cast(int)tokens.length) {
     int chunk = cast(int)tokens.length - offset;
     if (chunk > n_batch) chunk = n_batch;
 
+    llama_batch_ext_clear(batch);
     for (int i = 0; i < chunk; i++) {
-      batch.token[i] = tokens[offset + i];
-      batch.pos[i] = pos + offset + i;
-      batch.n_seq_id[i] = 1;
-      batch.seq_id[i][0] = 0;
-      batch.logits[i] = (offset + i == cast(int)tokens.length - 1) ? 1 : 0;
+      llama_pos at = pos + offset + i;
+      llama_batch_ext_add_token(batch, 0, tokens[offset + i]);
+      llama_batch_ext_set_pos(batch, i, &at);
+      llama_batch_ext_set_output_logits(batch, i, offset + i == cast(int)tokens.length - 1);
     }
-    batch.n_tokens = chunk;
-    if (llama_decode(summary.ctx, batch) != 0) return false;
+    if (llama_process(summary.ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) return false;
     offset += chunk;
   }
   pos += cast(llama_pos)tokens.length;
@@ -77,8 +76,8 @@ bool process(ref Summary summary, ref llama_pos pos, string text, bool add = tru
 
 // Generate tokens from the summary model
 llama_token[] generate(ref Summary summary, ref llama_pos pos, size_t maxTokens = 4096) {
-  llama_batch batch = llama_batch_init(1, 0, 1);
-  scope(exit) llama_batch_free(batch);
+  auto batch = llama_batch_ext_init(summary.ctx);
+  scope(exit) llama_batch_ext_free(batch);
 
   llama_token[] response;
   for (size_t i = 0; i < maxTokens; i++) {

@@ -99,8 +99,8 @@ void clear(ref Agent agent) { llama_memory_clear(llama_get_memory(agent.ctx), tr
 
 // Generate a reponse
 llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
-  llama_batch batch = llama_batch_init(llama_n_batch(agent.ctx), 0, 1);
-  scope(exit) llama_batch_free(batch);
+  auto batch = llama_batch_ext_init(agent.ctx);
+  scope(exit) llama_batch_ext_free(batch);
 
   llama_token im_start = agent.tokenOf("<|im_start|>");
   llama_token[] response;
