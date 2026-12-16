@@ -53,6 +53,7 @@ llama_context_params context(uint32_t n_ctx = 16384, uint32_t n_batch = 512, ggm
   cp.type_k = type; cp.type_v = type;
   cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO; 
   cp.op_offload = true; cp.offload_kqv = KQVonGpu; cp.no_perf = true;
+  cp.n_outputs_max = 1;
   return(cp);
 }
 
@@ -60,6 +61,7 @@ llama_context_params context(uint32_t n_ctx = 16384, uint32_t n_batch = 512, ggm
 llama_context_params embedding(uint32_t n_batch = 512) {
   llama_context_params cp = context(n_batch, n_batch, GGML_TYPE_Q8_0, false);
   cp.embeddings = true;
+  cp.n_outputs_max = 0;
   return(cp);
 }
 
