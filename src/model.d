@@ -22,7 +22,7 @@ struct LlamaModel {
 }
 
 // Let the GPU keep the best k tokens per position for the CPU samplers, false when the backend refuses
-bool candidateSampling(ref LlamaModel model, size_t k = 256) {
+bool candidateSampling(ref LlamaModel model, int k = 256) {
   model.candidates = llama_sampler_chain_init(llama_sampler_chain_default_params());
   llama_sampler_chain_add(model.candidates, llama_sampler_init_top_k(k));
   if(llama_set_sampler(model.ctx, 0, model.candidates)) return(true);

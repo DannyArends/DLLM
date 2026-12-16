@@ -17,7 +17,7 @@ import tools : toolsToJSON, parse, buildJsonGrammar, execute;
 import sandbox : ensurePythonImage;
 import time : currentDate;
 
-enum size_t CANDIDATES = 256;  /// Tokens per position that the GPU keeps for the CPU samplers
+enum int CANDIDATES = 256;
 enum string prefillFmt = "prefill: %d tok, %d ms";
 enum string toolsFmt = "tools: %d ms";
 enum string samplingFmt = "[sampling] %s";
