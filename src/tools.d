@@ -124,7 +124,8 @@ ws ::= [ \t\n\r]*
 // Execute all tool calls and format responses
 string execute(ref Agent agent, const ToolCall[] calls) {
   size_t used = agent.kvPos + GEN_RESERVE;
-  size_t room = llama_n_ctx(agent.ctx) > used ? llama_n_ctx(agent.ctx) - used : 0;
+  size_t ctxLimit = llama_n_ctx_seq(agent.ctx);
+  size_t room = ctxLimit > used ? ctxLimit - used : 0;
   return calls.map!(call => agent.executeTool(call, room / calls.length)).join;
 }
 
