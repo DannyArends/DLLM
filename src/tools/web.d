@@ -39,29 +39,27 @@ string receive(ref HTTP http) {
 
 @Tool("Read the text of a web page into memory (RAG), no file is created. To get data for a script, use downloadFile instead.")
 string webFetch(ref Agent agent, string url) {
-  try {
-    //writefln("=== Fetching: %s", url);
-    auto http = HTTP(url);
-    http.addRequestHeader("User-Agent", "Lynx (textmode)");
-    string content = http.receive();
+  //writefln("=== Fetching: %s", url);
+  auto http = HTTP(url);
+  http.addRequestHeader("User-Agent", "Lynx (textmode)");
+  string content = http.receive();
 
-    // Remove entire <head> section
-    content = replaceAll(content, regex(r"<head[^>]*>.*?</head>", "gis"), "");
+  // Remove entire <head> section
+  content = replaceAll(content, regex(r"<head[^>]*>.*?</head>", "gis"), "");
 
-    // Remove scripts, styles, and comments
-    content = replaceAll(content, regex(r"<script[^>]*>.*?</script>", "gis"), "");
-    content = replaceAll(content, regex(r"<style[^>]*>.*?</style>", "gis"), "");
-    content = replaceAll(content, regex(r"<!--.*?-->", "gs"), "");
+  // Remove scripts, styles, and comments
+  content = replaceAll(content, regex(r"<script[^>]*>.*?</script>", "gis"), "");
+  content = replaceAll(content, regex(r"<style[^>]*>.*?</style>", "gis"), "");
+  content = replaceAll(content, regex(r"<!--.*?-->", "gs"), "");
 
-    // Strip remaining HTML tags
-    content = replaceAll(content, regex(r"<[^>]+>"), " ");
+  // Strip remaining HTML tags
+  content = replaceAll(content, regex(r"<[^>]+>"), " ");
 
-    // Collapse whitespace
-    content = replaceAll(content, regex(r"\s+"), " ");
-    content = content.strip();
-    auto nChunk = agent.rag.ingest(content, url);
-    return(ingestFmt.format(url, content.length, nChunk[0], nChunk[1]));
-  } catch (Exception e) { return "Error: " ~ fromStringz(e.msg); }
+  // Collapse whitespace
+  content = replaceAll(content, regex(r"\s+"), " ");
+  content = content.strip();
+  auto nChunk = agent.rag.ingest(content, url);
+  return(ingestFmt.format(url, content.length, nChunk[0], nChunk[1]));
 }
 
 @Tool("Search the web using a query")
@@ -84,22 +82,18 @@ string webSearch(string query, string max_results) {
 
 @Tool("Download an image from a URL to a local temporary file, returns the local file path")
 string downloadImage(ref Agent agent, string url) {
-  try {
-    auto clean = url.split("?")[0].split("#")[0];  // strip query string and fragment
-    string ext = clean.extension;
-    if (ext.length == 0 || ext.length > 5) ext = ".png";
-    string path = agent.getTempPath("image", ext[1..$]);
-    download(url, path);
-    return(path.baseName);
-  } catch (Exception e) { return("Error downloading image: " ~ e.msg); }
+  auto clean = url.split("?")[0].split("#")[0];  // strip query string and fragment
+  string ext = clean.extension;
+  if (ext.length == 0 || ext.length > 5) ext = ".png";
+  string path = agent.getTempPath("image", ext[1..$]);
+  download(url, path);
+  return(path.baseName);
 }
 
 @Tool("Download a file from a URL into the workspace under the given file name, returns the local file path")
 string downloadFile(string url, string filename) {
-  try {
-    string path = buildPath(CWD, filename.baseName);
-    download(url, path);
-    return(path.baseName);
-  } catch (Exception e) { return("Error downloading file: " ~ e.msg); }
+  string path = buildPath(CWD, filename.baseName);
+  download(url, path);
+  return(path.baseName);
 }
 
