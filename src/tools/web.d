@@ -39,7 +39,6 @@ string receive(ref HTTP http) {
 
 @Tool("Read the text of a web page into memory (RAG), no file is created. To get data for a script, use downloadFile instead.")
 string webFetch(ref Agent agent, string url) {
-  //writefln("=== Fetching: %s", url);
   auto http = HTTP(url);
   http.addRequestHeader("User-Agent", "Lynx (textmode)");
   string content = http.receive();
