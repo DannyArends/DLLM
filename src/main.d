@@ -8,19 +8,27 @@ import includes;
 import utils;
 
 import agent : Agent, condense, prompt, process, generate, clean, clear;
-import rag : RAG, load, save;
 import files : memento;
-import summary : Summary;
-import model : load, mGpu, mCpu, candidateSampling, context, embedding, free;
-import tools : toolsToJSON, parse, buildJsonGrammar, execute;
+import model : free;
+import rag : RAG, load, save;
+import role : loadRole, named, Role, Sampling;
 import sandbox : ensurePythonImage;
+import summary : Summary;
+import tools : toolsToJSON, parse, execute;
 import time : currentDate;
 
-enum int CANDIDATES = 256;
 enum string prefillFmt = "prefill: %d tok, %d ms";
 enum string toolsFmt = "tools: %d ms";
-enum string samplingFmt = "[sampling] %s";
 enum string sessionFmt = "[speed] prefill %d tok in %.1f s | generate %d tok in %.1f s (sample %.1f s, decode %.1f s) | tools %.1f s";
+
+/// Which model does which job, and how it samples
+immutable Role[] ROLES = [
+  Role(name: "thinker", files: ["../LLMs/Qwen3.5-4B-Q4_K_M.gguf", "../LLMs/mmproj-Qwen3.5-4B-F16.gguf"],
+       sampling: Sampling(temperature: 0.7f, repeatPenalty: 1.1f, tools: true, candidates: 256)),
+  Role(name: "summarizer", files: ["../LLMs/qwen2.5-0.5b-instruct-q4_k_m.gguf"], kvOnGpu: false,
+       sampling: Sampling(temperature: 0.3f)),
+  Role(name: "embedder", files: ["../LLMs/nomic-embed-text-v1.5.Q4_K_M.gguf"], gpu: false, embeds: true)
+];
 
 int main(string[] args) {
   // Initialize Llama and set UTF-8 console output
@@ -28,34 +36,14 @@ int main(string[] args) {
   scope (exit) { llama_backend_free(); }
   setupConsole();
 
-  // GPU: Summary model with low temp sampler
-  auto summary = load(["../LLMs/qwen2.5-0.5b-instruct-q4_k_m.gguf"], mGpu(), context(32768, 1024, GGML_TYPE_Q8_0, false));
+  // Load the models by role
+  auto summary = loadRole(ROLES.named("summarizer"));
   scope (exit) { summary.free(); }
-  llama_sampler_chain_add(summary.prose, llama_sampler_init_temp(0.3f));
-  llama_sampler_chain_add(summary.prose, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-
-  // CPU: Embedding RAG model
-  auto embed = load(["../LLMs/nomic-embed-text-v1.5.Q4_K_M.gguf"], mCpu(), embedding(1024));
+  auto embed = loadRole(ROLES.named("embedder"));
   scope (exit) { embed.free(); }
-
-  // GPU: Agentic thinking model & high temp sampler chain (4096 / 8192 / 16384 [X] / 32768)
-  auto model = load(["../LLMs/Qwen3.5-4B-Q4_K_M.gguf", 
-                     "../LLMs/mmproj-Qwen3.5-4B-F16.gguf"], mGpu(), context(32768, 1024, GGML_TYPE_Q8_0, true));
+  auto model = loadRole(ROLES.named("thinker"));
   scope (exit) { model.free(); }
-
-  // Free text sampler
-  llama_sampler_chain_add(model.prose, llama_sampler_init_penalties(llama_vocab_n_tokens(model.vocab), 64, 1.1f, 0.0f, 0.0f));
-  llama_sampler_chain_add(model.prose, llama_sampler_init_temp(0.7f));
-  llama_sampler_chain_add(model.prose, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-
-  // Tool call samplers: a guess without the grammar, and the strict one that has it
-  model.toolGrammar = llama_sampler_init_grammar(model.vocab, buildJsonGrammar().toStringz(), "root");
-  llama_sampler_chain_add(model.toolGuess, llama_sampler_init_temp(0.3f));
-  llama_sampler_chain_add(model.toolGuess, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-  llama_sampler_chain_add(model.toolStrict, llama_sampler_init_temp(0.3f));
-  llama_sampler_chain_add(model.toolStrict, model.toolGrammar);
-  llama_sampler_chain_add(model.toolStrict, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-
+ 
   // Agent structure and RAG
   auto agent = Agent(model: model, chat : llama_model_chat_template(model, null),
                 rag : RAG(model : embed), 
