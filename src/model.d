@@ -58,14 +58,6 @@ llama_context_params context(uint32_t n_ctx = 16384, uint32_t n_batch = 512, ggm
   return(cp);
 }
 
-// Model embeddings parameters
-llama_context_params embedding(uint32_t n_batch = 512) {
-  llama_context_params cp = context(n_batch, n_batch, GGML_TYPE_Q8_0, false);
-  cp.embeddings = true;
-  cp.n_outputs_max = 0;
-  return(cp);
-}
-
 // Tokenize a string prompt into tokens
 llama_token[] tokenize(LlamaModel model, string txt, bool add = true, bool parse = true) {
   llama_token[] tokens;
@@ -117,7 +109,7 @@ llama_token tokenOf(LlamaModel model, string token = "<|im_start|>") {
 string marker(LlamaModel model) { return(fromStringz(mtmd_get_marker(model.vision)).idup); }
 
 // Load a model
-LlamaModel load(const(char)*[] paths,
+LlamaModel load(const string[] paths,
                 llama_model_params mp = llama_model_default_params(),
                 llama_context_params cp = llama_context_default_params(),
                 llama_sampler_chain_params sp = llama_sampler_chain_default_params(),

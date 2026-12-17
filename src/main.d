@@ -8,61 +8,23 @@ import includes;
 import utils;
 
 import agent : Agent, condense, prompt, process, generate, clean, clear;
-import files : memento;
-import model : free;
-import rag : RAG, load, save;
-import role : loadRole, named, Role, Sampling;
-import sandbox : ensurePythonImage;
-import tools : toolsToJSON, parse, execute;
-import time : currentDate;
+import harness : createAgent, Harness, initializeLlama, loadModels, Role, startup;
+import tools : parse, execute;
 
 enum string prefillFmt = "prefill: %d tok, %d ms";
 enum string toolsFmt = "tools: %d ms";
-enum string sessionFmt = "[speed] prefill %d tok in %.1f s | generate %d tok in %.1f s (sample %.1f s, decode %.1f s) | tools %.1f s";
 
 /// Which model does which job, and how it samples
 immutable Role[] ROLES = [
   Role(name: "thinker", files: ["../LLMs/Qwen3.5-4B-Q4_K_M.gguf", "../LLMs/mmproj-Qwen3.5-4B-F16.gguf"],
-       sampling: Sampling(temperature: 0.7f, repeatPenalty: 1.1f, tools: true, candidates: 256)),
-  Role(name: "summarizer", files: ["../LLMs/qwen2.5-0.5b-instruct-q4_k_m.gguf"], kvOnGpu: false,
-       sampling: Sampling(temperature: 0.3f)),
-  Role(name: "embedder", files: ["../LLMs/nomic-embed-text-v1.5.Q4_K_M.gguf"], gpu: false, embeds: true)
+       repeatPenalty: 1.1f, tools: true, candidates: 256),
+  Role(name: "summarizer", files: ["../LLMs/qwen2.5-0.5b-instruct-q4_k_m.gguf"], kvOnGpu: false, temperature: 0.3f),
+  Role(name: "embedder", files: ["../LLMs/nomic-embed-text-v1.5.Q4_K_M.gguf"], gpu: false, embeds: true,
+       window: 1024, kvOnGpu: false)
 ];
 
-int main(string[] args) {
-  // Initialize Llama and set UTF-8 console output
-  llama_backend_init();
-  scope (exit) { llama_backend_free(); }
-  setupConsole();
-
-  // Load the models by role
-  auto summary = loadRole(ROLES.named("summarizer"));
-  scope (exit) { summary.free(); }
-  auto embed = loadRole(ROLES.named("embedder"));
-  scope (exit) { embed.free(); }
-  auto model = loadRole(ROLES.named("thinker"));
-  scope (exit) { model.free(); }
- 
-  // Agent structure and RAG
-  auto agent = Agent(model: model, rag : RAG(model : embed), summarizer : summary);
-  scope (exit) {
-    auto s = agent.time;
-    writefln(sessionFmt, s.nPrefill, s.usPrefill / 1e6, s.nGenerate, (s.usSample + s.usDecode) / 1e6, s.usSample / 1e6, s.usDecode / 1e6, s.usTools / 1e6);
-    utils.free(agent);
-  }
-  agent.ensurePythonImage();
-  agent.rag.load("data/RAG.bin");
-  scope(exit) agent.rag.save("data/RAG.bin");
-
-  // Add the system prompt with tools
-  agent.history ~= llama_chat_message(toStringz("system"),
-                                      toStringz(format(readText("templates/AGENT.md"),
-                                      currentDate(),
-                                      toolsToJSON(),
-                                      memento.readText())));
-  agent.kvMsgs = agent.process(agent.prompt(false)) ? agent.history.length : 0;
-
-  // Oneshot or interactive mode ?
+// Oneshot (the last argument is the task) or interactive mode, until the user quits
+void run(ref Agent agent, string[] args) {
   agent.running = !(args.length > 1);
   string user = !agent.running ? args[($-1)] : "";
   do {
@@ -90,5 +52,16 @@ int main(string[] args) {
       agent.condense();
     } while(true);
   } while(agent.running);
+}
+
+// Main entry point to the program
+int main(string[] args) {
+  Harness harness;                                              /// Owns the models and the agent, frees them at the end
+  harness.initializeLlama();                                    /// Initialize llama.cpp, silence its log, UTF-8 console
+  harness.loadModels(ROLES);                                    /// The model of every role
+  harness.createAgent("thinker");                               /// The agent, with its memory and summary model
+  harness.startup();                                            /// Sandbox image, RAG index, system prompt
+  harness.agent.run(args);                                      /// Oneshot or interactive mode
   return(0);
 }
+
