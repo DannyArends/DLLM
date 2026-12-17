@@ -115,9 +115,9 @@ LlamaModel load(const string[] paths,
                 llama_sampler_chain_params sp = llama_sampler_chain_default_params(),
                 mtmd_context_params mcp = mtmd_context_params_default(),
                 bool verbose = false) {
-  if(verbose) writefln("Loading: '%s'", paths.map!fromStringz.join("', '"));
+  if(verbose) writefln("Loading: '%s'", paths.join("', '"));
   LlamaModel model = {
-    model: check(llama_model_load_from_file(paths[0], mp), "Failed to load model")
+    model: check(llama_model_load_from_file(paths[0].toStringz, mp), "Failed to load model")
   };
   model.ctx = check(llama_init_from_model(model, cp), "Failed to create context");
   model.vocab = check(llama_model_get_vocab(model), "Failed to get vocabulary");
@@ -127,7 +127,7 @@ LlamaModel load(const string[] paths,
   model.toolStrict = check(llama_sampler_chain_init(sp), "Failed to initialize strict tool sampler");
   if(paths.length > 1) {
     mcp.media_marker = format("<__media_%08x__>", uniform!uint()).toStringz();
-    model.vision = check(mtmd_init_from_file(paths[1], model, mcp), "Failed to load vision model");
+    model.vision = check(mtmd_init_from_file(paths[1].toStringz, model, mcp), "Failed to load vision model");
   }
   return(model);
 }
