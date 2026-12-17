@@ -17,7 +17,6 @@ enum string timingFmt = "\n===[%.1f tok/s, sample %.1f ms/tok, decode %.1f ms/to
 
 struct Agent {
   LlamaModel model;               /// LlamaModel used for the Agent
-  const(char)* chat;              /// Chat template
   llama_chat_message[] history;   /// Message history
   mtmd_bitmap*[] bitmaps;         /// Bitmaps loaded for the current process()
   string[] tmp;                   /// List of tmp files to be cleaned on exit

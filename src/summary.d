@@ -12,7 +12,6 @@ import model : clean, decode, LlamaModel, tokenize, detokenize;
 
 struct Summary {
   LlamaModel model;               /// Model pointer
-  const(char)* chat;              /// Chat template for this model
   alias model this;
 }
 

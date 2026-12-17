@@ -10,6 +10,7 @@ import utils;
 struct LlamaModel {
   llama_model* model = null;              /// Model pointer
   llama_vocab* vocab = null;              /// Vocabulary pointer
+  const(char)* chat = null;               /// Chat template of the model
   llama_context* ctx = null;              /// Context pointer
   mtmd_context* vision = null;            /// Vision context pointer
 
@@ -128,6 +129,7 @@ LlamaModel load(const(char)*[] paths,
   };
   model.ctx = check(llama_init_from_model(model, cp), "Failed to create context");
   model.vocab = check(llama_model_get_vocab(model), "Failed to get vocabulary");
+  model.chat = llama_model_chat_template(model, null);
   model.prose = check(llama_sampler_chain_init(sp), "Failed to initialize prose sampler");
   model.toolGuess = check(llama_sampler_chain_init(sp), "Failed to initialize tool guess sampler");
   model.toolStrict = check(llama_sampler_chain_init(sp), "Failed to initialize strict tool sampler");

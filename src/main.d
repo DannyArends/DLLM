@@ -45,16 +45,13 @@ int main(string[] args) {
   scope (exit) { model.free(); }
  
   // Agent structure and RAG
-  auto agent = Agent(model: model, chat : llama_model_chat_template(model, null),
-                rag : RAG(model : embed), 
-                summary : Summary(model : summary, chat: llama_model_chat_template(summary, null)) );
+  auto agent = Agent(model: model, rag : RAG(model : embed), summary : Summary(model : summary));
   scope (exit) {
     auto s = agent.time;
     writefln(sessionFmt, s.nPrefill, s.usPrefill / 1e6, s.nGenerate, (s.usSample + s.usDecode) / 1e6, s.usSample / 1e6, s.usDecode / 1e6, s.usTools / 1e6);
     utils.free(agent);
   }
   agent.ensurePythonImage();
-  writefln(samplingFmt, model.candidateSampling() ? "candidates from the GPU" : "CPU");
   agent.rag.load("data/RAG.bin");
   scope(exit) agent.rag.save("data/RAG.bin");
 
