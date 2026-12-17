@@ -8,7 +8,6 @@ import includes;
 import utils;
 
 import agent : Agent, condense, prompt, process, generate, clean, clear;
-import classify : classify, Verdict;
 import rag : RAG, load, save;
 import files : memento;
 import summary : Summary;
@@ -66,26 +65,6 @@ int main(string[] args) {
     writefln(sessionFmt, s.nPrefill, s.usPrefill / 1e6, s.nGenerate, (s.usSample + s.usDecode) / 1e6, s.usSample / 1e6, s.usDecode / 1e6, s.usTools / 1e6);
     utils.free(agent);
   }
-  // Classification mode: dub -- classify ["<state>" "<question>" "<optA>" "<optB>" ...]
-  if (args.length > 1 && args[1] == "classify") {
-    if (args.length >= 6) {                       // One-shot (quote multi-word options)
-      auto opts = args[4 .. $];
-      Verdict v = agent.classify(args[2], args[3], opts);
-      writefln("%s (%.2f)", opts[v.index], v.confidence);
-      return(0);
-    }
-    while (true) {                                // Interactive: blank/exit/quit to stop
-      write("state: "); stdout.fflush(); auto state = readln().strip();
-      if (state == "" || state == "exit" || state == "quit") break;
-      write("question: "); stdout.fflush(); auto question = readln().strip();
-      write("options: "); stdout.fflush(); auto opts = readln().strip().split(",").map!strip.array;
-      if (opts.length < 2) { writeln("need >= 2 comma-separated options"); continue; }
-      Verdict v = agent.classify(state, question, opts);
-      writefln("=> %s (%.2f)\n", opts[v.index], v.confidence);
-    }
-    return(0);
-  }
-
   agent.ensurePythonImage();
   writefln(samplingFmt, model.candidateSampling() ? "candidates from the GPU" : "CPU");
   agent.rag.load("data/RAG.bin");

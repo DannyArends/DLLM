@@ -10,6 +10,7 @@
 	{
 		"name": "default",
 		"mainSourceFile": "src/main.d",
+		"excludedSourceFiles": ["src/unused/*"],
 		"targetType": "executable",
 		"targetPath": "bin",
 		"platforms": ["linux", "windows"],
