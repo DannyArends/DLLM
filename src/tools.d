@@ -134,7 +134,7 @@ string executeTool(ref Agent agent, const ToolCall call, size_t room) {
   string result = "Error: unknown tool '" ~ call.name ~ "'";
   try {
     foreach(tool; ALL_TOOLS) { if(tool.name == call.name) { result = tool.executor(agent, call.arguments); break; } }
-  } catch (Exception e) { result = format("Error executing tool: %s", e.msg); }
+  } catch (Exception e) { result = format("Error: %s", e.msg); }
   return(JSONValue(["tool": call.name, "result": agent.fit(result, room)]).toString());
 }
 

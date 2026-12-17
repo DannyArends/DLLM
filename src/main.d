@@ -13,7 +13,6 @@ import model : free;
 import rag : RAG, load, save;
 import role : loadRole, named, Role, Sampling;
 import sandbox : ensurePythonImage;
-import summary : Summary;
 import tools : toolsToJSON, parse, execute;
 import time : currentDate;
 
@@ -45,7 +44,7 @@ int main(string[] args) {
   scope (exit) { model.free(); }
  
   // Agent structure and RAG
-  auto agent = Agent(model: model, rag : RAG(model : embed), summary : Summary(model : summary));
+  auto agent = Agent(model: model, rag : RAG(model : embed), summarizer : summary);
   scope (exit) {
     auto s = agent.time;
     writefln(sessionFmt, s.nPrefill, s.usPrefill / 1e6, s.nGenerate, (s.usSample + s.usDecode) / 1e6, s.usSample / 1e6, s.usDecode / 1e6, s.usTools / 1e6);

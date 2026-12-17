@@ -9,7 +9,7 @@ import utils;
 
 import model : clean, decode, detokenize, LlamaModel, marker, tokenOf, tokenize;
 import rag : RAG;
-import summary : Summary, summarize;
+import summary : summarize;
 import timing : Timing;
 
 enum size_t GEN_RESERVE = 2048;   /// Tokens kept free for the next response when the size of a tool result is decided
@@ -24,7 +24,7 @@ struct Agent {
   llama_pos kvPos = 0;            /// Current Key-Value cache position (in tokens)
   size_t kvMsgs = 0;              /// Number of history messages the KV cache currently represents, 0 is none
   RAG rag;                        /// Retrieval-Augmented Generation model
-  Summary summary;                /// Summary model
+  LlamaModel summarizer;          /// Model that condenses the history
   Timing time;                    /// Where the time went
   bool running = true;            /// Is the agent running (false = OneShot)
   bool verbose = false;           /// verbose output
@@ -61,7 +61,7 @@ bool condense(ref Agent agent, float threshold = 0.60f, size_t keepTurns = 4) {
   auto sysMsg = agent.history[0];
   auto tail = agent.history.length > keepTurns ? agent.history[$ - keepTurns .. $] : [];
   auto head = agent.history.length > keepTurns ? agent.history[1 .. $ - keepTurns] : agent.history[1 .. $];
-  auto summary = agent.summary.summarize(head);
+  auto summary = agent.summarizer.summarize(head);
   agent.history = [sysMsg, llama_chat_message(toStringz("assistant"), toStringz(summary))] ~ tail;
   agent.kvMsgs = 0;
   writefln("[condense] Done. ~%d chars.", summary.length);
@@ -70,6 +70,7 @@ bool condense(ref Agent agent, float threshold = 0.60f, size_t keepTurns = 4) {
 
 // Process text (with optional images) and eval into KV cache, updating kvPos
 bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
+  if(agent.vision is null) return(agent.evaluate(agent.tokenize(text, add, parse)));
   mtmd_input_chunks* chunks = mtmd_input_chunks_init();
   scope(exit) mtmd_input_chunks_free(chunks);
 
@@ -92,6 +93,26 @@ bool process(ref Agent agent, string text, bool add = true, bool parse = true) {
   return(r == 0);
 }
 
+// Eval tokens into the KV cache in batches, only the last one gets logits
+bool evaluate(ref Agent agent, llama_token[] tokens) {
+  auto batch = llama_batch_ext_init(agent.ctx);
+  scope(exit) llama_batch_ext_free(batch);
+  size_t done = 0;
+  foreach(chunk; tokens.chunks(llama_n_batch(agent.ctx))) {
+    llama_batch_ext_clear(batch);
+    foreach(i, token; chunk) {
+      llama_pos at = agent.kvPos + cast(llama_pos)(done + i);
+      llama_batch_ext_add_token(batch, agent.seq, token);
+      llama_batch_ext_set_pos(batch, cast(int)i, &at);
+      llama_batch_ext_set_output_logits(batch, cast(int)i, done + i == tokens.length - 1);
+    }
+    if(llama_process(agent.ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) return(false);
+    done += chunk.length;
+  }
+  agent.kvPos += cast(llama_pos)tokens.length;
+  return(true);
+}
+
 // Add non-thinking part of the response to history
 string clean(ref Agent agent, llama_token[] tokens) {
   auto noThink = agent.detokenize(tokens).clean();
@@ -104,7 +125,7 @@ string clean(ref Agent agent, llama_token[] tokens) {
 void clear(ref Agent agent) { llama_memory_seq_rm(llama_get_memory(agent.ctx), agent.seq, -1, -1); agent.kvPos = 0; agent.kvMsgs = 0; }
 
 // Generate a reponse
-llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
+llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true, size_t maxTokens = size_t.max) {
   auto batch = llama_batch_ext_init(agent.ctx);
   scope(exit) llama_batch_ext_free(batch);
 
@@ -117,7 +138,7 @@ llama_token[] generate(ref Agent agent, bool verbose = true, bool time = true) {
   auto t0 = MonoTime.currTime;
   long usSample = 0, usDecode = 0;
 
-  for(i = 0; i < (llama_n_ctx_seq(agent.ctx) - agent.kvPos); i++) {
+  for(i = 0; i < min(maxTokens, llama_n_ctx_seq(agent.ctx) - agent.kvPos); i++) {
     // Figure out the sampler, and sample a token
     llama_token token;
     auto ts = MonoTime.currTime;

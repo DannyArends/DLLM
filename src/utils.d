@@ -20,7 +20,7 @@ public import std.numeric : dotProduct;
 public import std.path : baseName, buildNormalizedPath, absolutePath, isAbsolute, dirSeparator, dirName;
 public import std.parallelism : totalCPUs;
 public import std.random : uniform;
-public import std.range : take, zip;
+public import std.range : chunks, take, zip;
 public import std.regex : regex, matchAll;
 public import std.stdio : File, readln, write, writeln, writef, writefln;
 public import std.string : strip, fromStringz, toStringz, lastIndexOf, startsWith;

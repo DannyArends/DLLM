@@ -55,18 +55,16 @@ string grepFiles(string path, string pattern, string max_results) {
 Set end to \"-1\" to read until the end of the file")
 string readFile(ref Agent agent, string path, string start = "1", string end = "-1") {
   if(!path.resolve("r")) return "Error: path outside allowed directories";
-  try {
-    auto lines = readText(path).splitLines();
-    int s = to!int(start) - 1;
-    int e = to!int(end);
-    if (s < 0) s = 0;
-    if (e == -1 || e > cast(int)lines.length) e = cast(int)lines.length;
-    if (s >= e) return("Error: start after end");
-    auto ret = lines[s..e].join("\n");
-    auto n = agent.tokenize(ret);
-    if(n.length > (0.2 * llama_n_ctx(agent.ctx))) return("Error: tokens exceed KV-window, please use a smaller range or readFileIntoRAG");
-    return ret;
-  } catch (Exception e) { return format("Error: %s", e.msg); }
+  auto lines = readText(path).splitLines();
+  int s = to!int(start) - 1;
+  int e = to!int(end);
+  if (s < 0) s = 0;
+  if (e == -1 || e > cast(int)lines.length) e = cast(int)lines.length;
+  if (s >= e) return("Error: start after end");
+  auto ret = lines[s..e].join("\n");
+  auto n = agent.tokenize(ret);
+  if(n.length > (0.2 * llama_n_ctx(agent.ctx))) return("Error: tokens exceed KV-window, please use a smaller range or readFileIntoRAG");
+  return ret;
 }
 
 @Tool("Read / Load the contents of a file located at path into the RAG.")
@@ -80,69 +78,57 @@ string readFileIntoRAG(ref Agent agent, string path) {
 @Tool("Check if a file or directory exists. Returns 'true' or 'false'.")
 string pathExists(string path) {
   if(!path.resolve("r")) return "Error: path outside allowed directories";
-  try{
-    return(exists(path) ? "true" : "false");
-  } catch(Exception e) { return(format("Error: %s", e.msg)); }
+  return(exists(path) ? "true" : "false");
 }
 
 @Tool("Load an image at path into the vision context. The returned [image] marker embeds the image in the tool response.")
 string loadImage(ref Agent agent, string path) {
   if(!path.resolve("r")) return "Error: path outside allowed directories";
-  try{
-    if(agent.vision is null) return("Error: vision context not initialized");
-      mtmd_bitmap* bmp = mtmd_helper_bitmap_init_from_file(agent.vision, path.toStringz(), false, mtmd_helper_init_opt_default()).bitmap;
-      if(bmp is null) return(format("Error: failed to load image at '%s'", path));
-      agent.bitmaps ~= bmp;
-      return(format("Image loaded from '%s': %s", path, agent.marker));
-  } catch(Exception e) { return format("Error: %s", e.msg); }
+  if(agent.vision is null) return("Error: vision context not initialized");
+    mtmd_bitmap* bmp = mtmd_helper_bitmap_init_from_file(agent.vision, path.toStringz(), false, mtmd_helper_init_opt_default()).bitmap;
+    if(bmp is null) return(format("Error: failed to load image at '%s'", path));
+    agent.bitmaps ~= bmp;
+    return(format("Image loaded from '%s': %s", path, agent.marker));
 }
 
 @Tool("Get file size in bytes. Returns an error if the file doesn't exist or is a directory.")
 string fileSize(string path) {
   if(!path.resolve("r")) return "Error: path outside allowed directories";
-  try {
-    if(!exists(path)) return "Error: File does not exist";
-    if(isDir(path)) return "Error: Path is a directory, not a file";
-    return(to!string(getSize(path)));
-  } catch(Exception e) { return(format("Error: %s", e.msg)); }
+  if(!exists(path)) return "Error: File does not exist";
+  if(isDir(path)) return "Error: Path is a directory, not a file";
+  return(to!string(getSize(path)));
 }
 
 @Tool("List files and directories in a path. Returns names, paths, type, and size")
 string listDirectory(string path) {
   if(!path.resolve("r")) return "Error: path outside allowed directories";
-  try {
-    if(!exists(path)) return "Error: Path does not exist";
-    if(!isDir(path)) return "Error: Path is not a directory";
+  if(!exists(path)) return "Error: Path does not exist";
+  if(!isDir(path)) return "Error: Path is not a directory";
 
-    JSONValue[] entries;
-    foreach(entry; dirEntries(path, SpanMode.shallow)) {
-      JSONValue item = JSONValue.emptyObject;
-      item["name"] = JSONValue(baseName(entry.name));
-      item["path"] = JSONValue(buildNormalizedPath(entry.name));
-      item["type"] = JSONValue(entry.isDir ? "dir" : "file");
-      item["size"] = entry.isDir ? JSONValue("-") : JSONValue(entry.size);
-      entries ~= item;
-    }
-    return(JSONValue(entries).toString());
-  } catch(Exception e) { return(format("Error: %s", e.msg)); }
+  JSONValue[] entries;
+  foreach(entry; dirEntries(path, SpanMode.shallow)) {
+    JSONValue item = JSONValue.emptyObject;
+    item["name"] = JSONValue(baseName(entry.name));
+    item["path"] = JSONValue(buildNormalizedPath(entry.name));
+    item["type"] = JSONValue(entry.isDir ? "dir" : "file");
+    item["size"] = entry.isDir ? JSONValue("-") : JSONValue(entry.size);
+    entries ~= item;
+  }
+  return(JSONValue(entries).toString());
 }
 
 @Tool("Write content to a file in the ./workspace/ folder. Returns a path to the file.")
 string writeFile(ref Agent agent, string content, string extension = "txt") {
-  try {
-    string path = agent.getTempPath("agent", extension);
-    path.write(content);
-    return(path.baseName);
-  } catch(Exception e) { return format("Error: %s", e.msg); }
+  string path = agent.getTempPath("agent", extension);
+  path.write(content);
+  return(path.baseName);
 }
 
 @Tool("Write a Memento to your future self, returns nothing")
 string writeMemento(string content) {
-  try {
-    memento.write(content);
-    writefln("=== Wrote to '%s'", memento);
-    return(JSONValue.emptyObject.toString());
-  } catch(Exception e) { return(format("Error: %s", e.msg)); }
+  memento.write(content);
+  writefln("=== Wrote to '%s'", memento);
+  return(JSONValue.emptyObject.toString());
 }
 
 @Tool("Plays a 16-bit PCM WAV file at path on the host speakers.")
